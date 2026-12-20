@@ -1,0 +1,115 @@
+local api = vim.api
+local typst = require("typst")
+local M = {}
+local installed = {}
+
+local commands = {
+  profile = { run = function(name)
+    if name then typst.profile(name) else vim.notify("Typst profile: " .. typst.profile()) end
+  end },
+  preview = { "preview", "start", { "start", "stop", "refresh", "sync" } },
+  compile = { "compile", "pdf" },
+  format = { "lsp", "format" },
+  pin = { "project", "pin", "file" },
+  unpin = { "project", "unpin" },
+  snippets = { "snippets", "pick", { "pick", "toggle" } },
+  citations = { "citations", "pick", { "pick", "info", "open" } },
+  outline = { "navigation", "outline", { "file", "heading", "label", "equation", "table", "figure" } },
+  reference = { "navigation", "outline" },
+  select = { "navigation", "select" },
+  template = { "integrations", "template" },
+  package = { "integrations", "package" },
+  figure = { "integrations", "figure", "file" },
+  paste = { "integrations", "paste", "file" },
+  draw = { "integrations", "draw", "file" },
+}
+
+local function run(name, arg)
+  local spec = commands[name]
+  if not spec then return vim.notify("Use :Typst followed by a subcommand. Press Tab for choices.") end
+  if spec.run then return spec.run(arg) end
+  local module, action, choices = unpack(spec)
+  if not typst.config.get()[module].enabled then
+    return vim.notify("Typst " .. module .. " is disabled", vim.log.levels.WARN)
+  end
+  if name == "snippets" and arg == "toggle" then
+    return vim.notify("Automatic snippets " .. (typst.toggle() and "enabled" or "disabled"))
+  end
+  if name == "reference" then return typst.navigation.outline("reference", arg) end
+  if type(choices) == "table" and arg then
+    local sub, rest = arg:match("^(%S+)%s*(.*)$")
+    if not vim.tbl_contains(choices, sub) then error("Expected " .. table.concat(choices, ", "), 0) end
+    if name == "outline" then return typst.navigation.outline(sub, rest) end
+    action, arg = sub, rest ~= "" and rest or nil
+    if arg and action ~= "start" then error("Unexpected argument: " .. arg, 0) end
+  elseif choices == "file" and arg then
+    arg = arg:gsub("\\ ", " ")
+  elseif not choices and arg and name ~= "template" and name ~= "package" then
+    error("Unexpected argument: " .. arg, 0)
+  end
+  return typst[module][action](arg)
+end
+
+local function complete(lead, line, cursor)
+  local name = line:sub(1, cursor):match("Typst%s+(%S+)%s+")
+  local items
+  if not name then
+    items = vim.tbl_keys(commands)
+  elseif name == "profile" then
+    items = typst.config.names()
+  elseif name == "preview" and line:sub(1, cursor):match("preview%s+start%s+") then
+    items = { "browser", "skim", "zathura", "sumatra" }
+  elseif name == "package" or name == "template" then
+    items = { "online" }
+  elseif commands[name] then
+    items = commands[name][3]
+  end
+  if items == "file" then return vim.fn.getcompletion(lead, "file") end
+  return vim.tbl_filter(function(item) return vim.startswith(item, lead) end, vim.deepcopy(items or {}))
+end
+
+local bindings = {
+  { "s", "Snippets", "snippets" }, { "c", "Compile", "compile" },
+  { "p", "Preview", "preview" }, { "o", "Outline", "outline" },
+  { "b", "Citations", "citations" }, { "r", "Reference", "reference" },
+}
+
+function M.detach(buf)
+  local state = installed[buf]
+  if not state then return end
+  installed[buf] = nil
+  if state.command then pcall(api.nvim_buf_del_user_command, buf, "Typst") end
+  for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
+    if map.desc and state[map.desc] == map.rhs then vim.keymap.del("n", map.lhs, { buffer = buf }) end
+  end
+end
+
+function M.attach(buf, opts)
+  M.detach(buf)
+  local state = {}
+  installed[buf] = state
+  if vim.fn.exists(":Typst") ~= 2 then
+    api.nvim_buf_create_user_command(buf, "Typst", function(cmd)
+      local name, arg = cmd.args:match("^(%S+)%s*(.*)$")
+      local ok, err = pcall(run, name, arg ~= "" and arg or nil)
+      if not ok then vim.notify(tostring(err), vim.log.levels.ERROR) end
+    end, { nargs = "*", complete = complete, desc = "Typst actions" })
+    state.command = true
+  end
+  if not state.command then return end
+  local function map(lhs, rhs, desc)
+    if vim.fn.maparg(lhs, "n") ~= "" then return end
+    vim.keymap.set("n", lhs, rhs, { buffer = buf, silent = true, desc = desc })
+    state[desc] = rhs
+  end
+  for _, binding in ipairs(bindings) do
+    local key, title, action = unpack(binding)
+    if opts[commands[action][1]].enabled then
+      local plug = "<Plug>(Typst" .. title .. ")"
+      map(plug, "<Cmd>Typst " .. action .. "<CR>", "Typst: " .. title)
+      if opts.mappings.enabled then map(opts.mappings.prefix .. key, plug, "Typst " .. title) end
+    end
+  end
+end
+
+return M
