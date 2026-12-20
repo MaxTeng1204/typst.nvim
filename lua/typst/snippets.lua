@@ -253,10 +253,12 @@ local function on_char(buf, options, attachment)
     return
   end
 
+  local expected_tick = vim.api.nvim_buf_get_changedtick(buf) + 1
   vim.schedule(function()
     if attached[buf] ~= attachment or vim.api.nvim_get_current_win() ~= win
       or vim.api.nvim_get_current_buf() ~= buf or vim.api.nvim_get_mode().mode ~= "i"
       or not vim.bo[buf].modifiable or vim.fn.pumvisible() ~= 0
+      or vim.api.nvim_buf_get_changedtick(buf) ~= expected_tick
       or vim.api.nvim_get_current_line() ~= prefix .. suffix
       or not vim.deep_equal(vim.api.nvim_win_get_cursor(win), { row + 1, #prefix })
     then

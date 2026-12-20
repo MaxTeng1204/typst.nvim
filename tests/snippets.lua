@@ -133,6 +133,21 @@ local ok, failure = pcall(function()
   expect("$ alpha")
   input("<Esc>u")
   expect("$ ;a")
+
+  start("$ ")
+  run([[
+    _G.typst_test_schedule = vim.schedule
+    vim.schedule = function(callback) _G.typst_test_expand = callback end
+  ]])
+  input(";a+<BS>")
+  expect("$ ;a")
+  run([[
+    vim.schedule = _G.typst_test_schedule
+    assert(_G.typst_test_expand, "expected a pending auto expansion")
+    _G.typst_test_expand()
+  ]])
+  expect("$ ;a")
+
   start("$ x")
   input("hat")
   expect("$ hat(x)")
