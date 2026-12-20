@@ -27,14 +27,21 @@ end
 local function run(code, ...)
   return rpc("nvim_exec_lua", code, { ... })
 end
-local function contains(row, text)
+local function contains(row, text, change)
   local screen = run([[
-    local row = ...
+    local row, change = ...
+    if change then
+      vim.api.nvim_buf_set_lines(0, change.first, change.last, false, change.lines)
+      vim.api.nvim_win_set_cursor(0, { change.cursor, 0 })
+      assert(vim.fn.mode() == "i")
+      vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+    end
+    -- Sample the frame before any deferred refresh can run.
     vim.cmd("redraw!")
     local cells = {}
     for col = 1, 50 do cells[col] = vim.fn.screenstring(row, col) end
     return table.concat(cells)
-  ]], row)
+  ]], row, change)
   assert(screen:find(text, 1, true), ("expected %q in screen row %d: %q"):format(text, row, screen))
 end
 local function mode(wanted, keys)
@@ -76,8 +83,25 @@ local ok, failure = pcall(function()
   assert(vim.wait(500, function() return rpc("nvim_win_get_cursor", 0)[1] == 2 end))
   contains(1, "Text α + β = γ")
   contains(2, source[2])
+
+  for _, prefix in ipairs({ "a", "ab", "abc" }) do
+    contains(1, "Text α + β = γ", {
+      first = 1, last = 2, lines = { prefix .. " $beta$" }, cursor = 2,
+    })
+    contains(2, prefix .. " $beta$")
+  end
+  contains(1, "Text α + β = γ", { first = 1, last = 1, lines = { "Below" }, cursor = 2 })
+  contains(2, "Below")
+  contains(2, "Text α + β = γ", { first = 0, last = 0, lines = { "Above" }, cursor = 1 })
+  contains(1, "Above")
+  rpc("nvim_input", "<Down>")
+  assert(vim.wait(500, function() return rpc("nvim_win_get_cursor", 0)[1] == 2 end))
+  contains(2, source[1])
+  contains(4, "abc β")
+  source = { "Above", source[1], "Below", "abc $beta$", source[3], source[4], source[5] }
+  assert(vim.deep_equal(rpc("nvim_buf_get_lines", 0, 0, -1, false), source))
   mode("n", "<Esc>")
-  contains(2, "β")
+  contains(2, "Text α + β = γ")
 
   run([[
     local math_display = require("typst.math")
@@ -86,10 +110,10 @@ local ok, failure = pcall(function()
     math_display.attach(0)
   ]])
   mode("i", "i")
-  contains(1, source[1])
   contains(2, source[2])
+  contains(4, source[4])
   mode("n", "<Esc>")
-  contains(1, "Text α + β = γ")
+  contains(2, "Text α + β = γ")
 
   run([[
     local math_display = require("typst.math")
@@ -97,8 +121,8 @@ local ok, failure = pcall(function()
     vim.g.typst_test_reveal = "source"
     math_display.attach(0)
   ]])
-  contains(1, source[1])
   contains(2, source[2])
+  contains(4, source[4])
   assert(vim.deep_equal(rpc("nvim_buf_get_lines", 0, 0, -1, false), source))
   assert(run("return vim.wo.conceallevel == 0 and vim.wo.concealcursor == ''"))
 end)

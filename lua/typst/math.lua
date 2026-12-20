@@ -71,7 +71,7 @@ end
 
 local function on_win(_, win, buf, top, bottom)
   local state = attached[buf]
-  if not state or not state.root or state.tick ~= api.nvim_buf_get_changedtick(buf) then
+  if not state then
     return false
   end
   local reveal_row
@@ -82,6 +82,15 @@ local function on_win(_, win, buf, top, bottom)
     if win == api.nvim_get_current_win() then
       reveal_row = api.nvim_win_get_cursor(win)[1] - 1
     end
+  end
+  local tick = api.nvim_buf_get_changedtick(buf)
+  if state.tick ~= tick then
+    -- Reuse Tree-sitter's incremental root before drawing any window at this tick.
+    state.root = context.root(buf)
+    state.tick = tick
+  end
+  if not state.root then
+    return false
   end
   for _, node in query:iter_captures(state.root, buf, top, bottom) do
     local row = node:start()
@@ -99,12 +108,6 @@ local function on_win(_, win, buf, top, bottom)
     end
   end
   return false
-end
-
-local function refresh(buf, state)
-  state.tick = api.nvim_buf_get_changedtick(buf)
-  state.root = context.root(buf)
-  redraw(buf)
 end
 
 function M.detach(buf)
@@ -147,24 +150,6 @@ function M.attach(buf)
   local group = api.nvim_create_augroup("TypstInlineMath" .. buf, {})
   local state = { group = group, reveal = options.reveal, root = root, tick = api.nvim_buf_get_changedtick(buf) }
   attached[buf] = state
-  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP" }, {
-    group = group,
-    buffer = buf,
-    callback = function()
-      if state.pending or (state.reveal == "buffer" and editing()) then
-        return
-      end
-      state.pending = true
-      vim.defer_fn(function()
-        state.pending = false
-        if attached[buf] == state and api.nvim_buf_is_loaded(buf)
-          and state.tick ~= api.nvim_buf_get_changedtick(buf)
-        then
-          refresh(buf, state)
-        end
-      end, 75)
-    end,
-  })
   api.nvim_create_autocmd({ "ModeChanged", "CursorMovedI", "WinEnter", "WinLeave" }, {
     group = group,
     buffer = buf,
@@ -178,11 +163,7 @@ function M.attach(buf)
       else
         state.insert_row = nil
       end
-      if event.event == "ModeChanged" and not editing() and state.tick ~= api.nvim_buf_get_changedtick(buf) then
-        refresh(buf, state)
-      else
-        redraw(buf)
-      end
+      redraw(buf)
     end,
   })
   api.nvim_create_autocmd({ "BufUnload", "FileType" }, {
