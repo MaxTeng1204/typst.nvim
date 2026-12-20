@@ -49,7 +49,9 @@ Use single- or double-quoted, single-line strings and an array of quoted paths
 for `bibliography.files`. Arrays may span lines and include a trailing comma.
 Use `#` for line comments. The plugin resolves paths against the project root,
 rejects paths that escape it, and reports malformed files. Saving the project
-file in Neovim refreshes the parsed options. The project file contains only data.
+file in Neovim applies changed profile and module settings to attached buffers,
+including hidden buffers. A save leaves buffers with unchanged settings alone.
+The project file contains only data.
 
 `editing.profile` selects a built-in or user-defined profile when setup has
 no explicit profile and the session has no runtime selection. Explicit setup

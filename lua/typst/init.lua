@@ -65,11 +65,22 @@ function M.attach(buf)
   refresh(buf)
 end
 
-local function reload()
+local function reload(changed_only)
   for buf in pairs(attached) do
-    api.nvim_buf_call(buf, function() refresh(buf) end)
+    if not changed_only or not vim.deep_equal(attached[buf], config.get(buf)) then
+      api.nvim_buf_call(buf, function() refresh(buf) end)
+    end
   end
 end
+
+api.nvim_create_autocmd("BufWritePost", {
+  group = group,
+  pattern = ".typst.nvim.toml",
+  callback = function()
+    -- Project discovery invalidates its cache in the same event.
+    vim.schedule(function() reload(true) end)
+  end,
+})
 
 function M.setup(opts)
   config.setup(opts)
