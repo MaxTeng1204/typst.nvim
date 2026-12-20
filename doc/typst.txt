@@ -1,0 +1,255 @@
+*typst.txt*                     Typst for Neovim                    *typst.nvim*
+
+Open a .typ file in Neovim 0.11 or newer. Use |:Typst| in that buffer and
+run :checkhealth typst to check the installed tools. No setup call is needed.
+
+    1. First note and configuration                    |typst-setup|
+    2. Commands and mappings                           |typst-commands|
+    3. Lua API and providers                           |typst-api|
+    4. Statusline and events                           |typst-events|
+
+==============================================================================
+1. First note and configuration                                  *typst-setup*
+
+:Typst snippets opens the manual picker even before the first save. For live
+math editing, install the Typst Tree-sitter parser and run >
+    :Typst profile lecture
+<
+Try typing $ ;a + ;b $ in Insert mode. In math, ;a expands to alpha, xhat
+to hat(x) and (a+b)sr to (a+b)^2. Prefix a trigger or operand with a
+backslash to skip expansion. Press <Esc>u immediately to undo an expansion.
+The renderer shows simple formulas as Unicode while keeping the source intact.
+Use your snippet engine's placeholder navigation. See |vim.snippet.jump()|.
+
+Defaults ~
+>lua
+    require("typst").setup({
+      profile = "default",
+      profiles = {},
+      picker = "auto",
+      snippets = {
+        enabled = true, auto = false, engine = "native",
+        packs = { "math", "greek", "calculus" },
+      },
+      math = { enabled = false, reveal = "line" },
+      preview = {
+        enabled = true, backend = "browser", autostart = false,
+        update = "on_type", delay = 500,
+      },
+      mappings = { enabled = true, prefix = "<localleader>t" },
+      citations = { enabled = true, files = {} },
+      project = { enabled = true },
+      compile = { enabled = true },
+      lsp = { enabled = true },
+      navigation = { enabled = true },
+      integrations = { enabled = true },
+      statusline = { enabled = true },
+    })
+<
+Only pass the options you want to override. Explicit options override profile
+and project settings. Copying all defaults would force automatic snippets and
+math display off even after switching to lecture. Each setup call replaces the
+previous settings. A named profile can override any module's options.
+>lua
+    require("typst").setup({
+      profiles = {
+        paper = {
+          preview = { update = "on_save" },
+          snippets = { packs = { "math", "greek", "references" } },
+        },
+      },
+    })
+<
+Use :Typst profile paper to switch. The built-in lecture profile enables
+snippets.auto and math.enabled. Use snippets.engine = "luasnip" for LuaSnip.
+With math enabled, reveal = "line" reveals the cursor line during insertion,
+"buffer" reveals every line and "source" always shows Typst source.
+
+The "auto" and "native" pickers use |vim.ui.select()|, including any UI you
+installed. Explicit choices are "snacks", "telescope" and "fzf-lua". An
+unavailable provider falls back to vim.ui.select. No picker is required.
+
+==============================================================================
+2. Commands and mappings                              *typst-commands* *:Typst*
+
+Use <Tab> to complete subcommands in a Typst buffer.
+
+:Typst profile [name]      Report or switch the session profile.
+:Typst snippets [pick]     Insert a snippet from an enabled pack.
+:Typst snippets toggle     Toggle automatic snippets for this buffer until
+                           setup runs again or the buffer is wiped.
+:Typst compile             Build a PDF asynchronously with Tinymist or the
+                           Typst CLI. The CLI uses saved files.
+:Typst format              Request formatting from an attached Tinymist.
+:Typst pin [file]          Pin this file or a path relative to the project root.
+:Typst unpin               Clear the pin and remembered entry selection.
+:Typst preview             Start the configured preview.
+:Typst preview start [id]  Use browser, skim, zathura, sumatra or a custom id.
+:Typst preview refresh     Refresh the current session.
+:Typst preview sync        Jump to the source position in a supported viewer.
+:Typst preview stop        Stop updating the preview.
+:Typst citations [pick]    Find and insert a citation from a bibliography.
+:Typst citations info      Pick an entry to display its metadata.
+:Typst citations open      Pick an entry to open its attached local PDF.
+:Typst outline [kind]      Navigate files and constructs from the project
+                           entry. Kinds are file, heading, label, figure,
+                           table and equation. Follow a kind with search text.
+:Typst reference [text]    Find a label and insert an @reference.
+:Typst select              Visually select a construct. Follow with c, d or y.
+:Typst figure [path]       Insert an image as a figure.
+:Typst paste [path]        Save a clipboard image and insert its figure.
+:Typst draw [path]         Use a registered drawing provider and insert a figure.
+:Typst package [spec]      Pick a package or insert a versioned import.
+:Typst template [spec]     Initialize a new directory using typst init.
+
+Mappings ~                                                   *typst-mappings*
+The following buffer-local Normal mappings use the configured prefix. The
+<Plug> targets stay available when mappings.enabled is false. Existing bindings
+are respected. Descriptions are visible to which-key. Tab is left alone.
+
+    Suffix    Target                     Command
+    s         <Plug>(TypstSnippets)      :Typst snippets
+    c         <Plug>(TypstCompile)       :Typst compile
+    p         <Plug>(TypstPreview)       :Typst preview
+    o         <Plug>(TypstOutline)       :Typst outline
+    b         <Plug>(TypstCitations)     :Typst citations
+    r         <Plug>(TypstReference)     :Typst reference
+
+For example, in after/ftplugin/typst.lua
+>lua
+    vim.keymap.set("n", "<localleader>v", "<Plug>(TypstPreview)",
+      { buffer = true, desc = "Preview Typst" })
+<
+Projects and preview ~                                         *typst-project*
+A pin takes priority over .typst.nvim.toml, Tinymist's entry, discovered
+main.typ and finally the current file. When several main.typ files qualify,
+choose one in the picker. A project file is optional. Example
+>
+    [project]
+    main = "paper.typ"
+    output = "build"
+
+    [bibliography]
+    files = ["papers.bib"]
+<
+Add #bibliography("papers.bib") to your source to compile citations. Use
+CTRL-X CTRL-O after @ with Tinymist or CTRL-X CTRL-U with the local completion
+fallback if completefunc was free. See doc/citations.md and doc/project.md.
+
+Live preview defaults to "on_type" after preview.delay milliseconds. Tinymist
+can write a PDF from unsaved edits. Use "on_save" or "manual" to control when
+the plugin refreshes. The last successful PDF survives a failed compile.
+Enable file watching in your PDF reader. In the Tinymist browser preview,
+double-click rendered text to return to its source. See doc/preview.md.
+
+==============================================================================
+3. Lua API and providers                                          *typst-api*
+
+Use local t = require("typst") for the calls below. Optional buffer arguments
+default to the current buffer. Pass 0 for the current buffer.
+
+t.setup(opts)                    Apply and validate settings.
+t.config.get([buf])              Read effective settings. Treat as read-only.
+t.config.names()                 List available profiles.
+t.profile([name])                Get the current profile or switch profiles.
+t.toggle()                       Toggle automatic snippets and return the flag.
+t.project.get_root([buf])        Get the absolute project directory.
+t.project.options([buf])         Read project settings with resolved paths.
+t.project.entry(buf, callback)   Resolve asynchronously. Cancellation or failure
+                                 calls the callback without a path.
+t.project.pin([file])            Pin an entry for the current project.
+t.project.unpin()                Clear the selection.
+t.context.in_math()              Test whether the cursor is in recognized math.
+t.snippets.pick()                Pick a snippet.
+t.snippets.register(def)         Register or replace a pack and trigger pair.
+t.lsp.format()                   Format asynchronously.
+t.compile.pdf([buf], [callback]) Pass the PDF path to callback on success.
+t.compile.status([buf])          idle, compiling, success or error.
+t.compile.pages([buf])           Cached page count with pdfinfo, or nil.
+t.preview.start([id])            Start a preview in the current buffer.
+t.preview.refresh()              Refresh the current preview.
+t.preview.sync()                 Forward source jump.
+t.preview.stop([buf])            Stop the session started by this buffer.
+t.preview.status([buf])          stopped, starting or the active backend name.
+t.preview.register(id, backend)  Register a viewer. See doc/preview.md.
+t.citations.pick()               Select and insert a citation.
+t.citations.info()               View metadata.
+t.citations.open()               Open the associated PDF.
+t.navigation.outline([kind], [text])
+                                 Jump to a construct or use kind "reference"
+                                 to insert a label reference.
+t.navigation.select()            Enter Visual mode on a construct.
+t.picker.select(items, opts, callback)
+                                 Use the configured picker like vim.ui.select.
+t.integrations.package([spec])   Insert an import.
+t.integrations.template([spec])  Create a project in a new directory.
+t.integrations.figure([path])    Insert an existing image.
+t.integrations.paste([path])     Save and insert a clipboard image.
+t.integrations.draw([path])      Create and insert a drawing.
+
+Examples ~
+>lua
+    local t = require("typst")
+    t.snippets.register({
+      pack = "greek", trigger = ";z", body = "zeta", auto = true,
+    })
+    t.preview.register("reader", { command = { "zathura" } })
+<
+Use enabled = false on a snippet definition to disable the trigger. Extra
+packs, postfix capture and literal dollar signs are explained in doc/math.md.
+Viewer command arguments are passed separately. The PDF path is appended.
+
+Packages and figures ~                                    *typst-integrations*
+Use :Typst package @preview/codly:1.3.0 to insert a versioned import. With no
+argument the package and template pickers search Typst's local package and
+cache directories. Use online as the argument to fetch the Typst Universe
+index via curl. Typst handles downloads. Template destinations are relative
+to the working directory and must be new.
+
+Image paths are relative to the source directory. Use an absolute filename for
+a file elsewhere inside the project. A provider receives a new absolute path
+and calls done() on the main loop after writing the file. The destination
+directory must exist. Stay at the insertion point until the provider finishes.
+Paste uses pngpaste when available. Register "draw" or "paste" to use your own
+tool. This example uses a local executable that saves to its first argument.
+>lua
+    require("typst").integrations.register("draw", function(path, done)
+      vim.system({ "my-drawing-tool", path }, {}, vim.schedule_wrap(function(r)
+        if r.code == 0 then
+          done()
+        else
+          vim.notify(r.stderr, vim.log.levels.ERROR)
+        end
+      end))
+    end)
+<
+==============================================================================
+4. Statusline and events                                       *typst-events*
+
+t.statusline.get([buf]) returns a snapshot. Fields may be absent until data
+is available. words counts source words, pages needs pdfinfo, math is a
+boolean and profile is the resolved profile. compile and preview use the
+values above. A disabled or detached statusline returns an empty table.
+
+A component for lualine or a custom statusline
+>lua
+    local function typst_status()
+      local s = require("typst").statusline.get()
+      if not s.profile then return "" end
+      return ("%s  %s words"):format(s.profile, s.words or "?")
+    end
+<
+Use |User| autocmds and read args.data. TypstProfileChanged provides profile.
+TypstCompileStarted and TypstCompileFinished provide buf, entry and path.
+Finished adds success and an optional error. TypstPreviewStarted,
+TypstPreviewUpdated and TypstPreviewStopped provide buf, entry, backend and
+a path or url when available.
+>lua
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "TypstCompileFinished",
+      callback = function(args)
+        if args.data.success then vim.notify(args.data.path) end
+      end,
+    })
+<
+ vim:tw=78:ts=8:noet:ft=help:norl:

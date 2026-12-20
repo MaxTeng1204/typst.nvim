@@ -6,96 +6,39 @@ authorizes publication. An existing Git remote does not confer that permission.
 
 ## Handoff for the next agent · 2026-12-20
 
-**Start here.** Read this whole file before working, then run `git status --short
---branch` and inspect the files on disk. At handoff, the workspace root is the
-repository, on `main` with no commits. All implementation files, this spec,
-tests, docs and CI are **untracked**. A plain `git diff` will miss them. Preserve
-them and any owner edits. Do not initialize a nested repository, clean the
-working tree, change signing settings or push. An `origin` remote is configured.
-Its visibility was not checked. An earlier signing attempt failed because the
-SSH key was locked.
+Read this file first, then inspect `git status --short --branch`. Work continues
+on `main`. The milestone 6 commits build on `9da6c87`. Preserve the working tree
+and all user edits. Do not clean the working tree, reinitialize the repository,
+create a nested repository, change signing settings or push. Keep the project
+private until the owner authorizes publication.
 
-The plugin works locally. Milestones 0–5 have implementations and tests.
-Milestone 6 is in progress. The requirements below remain the acceptance
-criteria. Keep this handoff current as work proceeds.
+Milestones 0–5 are implemented. Milestone 6 adds the
+[README](README.md), [Neovim help](doc/typst.txt) and
+[verification guide](tests/README.md). It also improves command completion and
+mapping ownership, reloads project settings on save, follows pin and unpin
+changes during preview, handles stale picker callbacks and Unicode navigation,
+and skips automatic snippet expansion when input has advanced. Repeatable
+tests cover the editor, compilers, pickers, renderers, browser synchronization
+and multi-file workflows.
 
-### Where to work
+The four previous agents finished both rounds. Continue in the orchestrator
+role. For future agent assignments authorized by the owner, use the requested
+Herdr skill. Verify `HERDR_ENV=1`, rediscover live agents and inspect their
+state before dispatching. Give agents disjoint file assignments and require
+each to read `AGENTS.md` before doing any work. Use
+`pcodex -m gpt-6.2-sol -c model_reasoning_effort=medium -s workspace-write`.
 
-| Area | Entry points and references |
-|---|---|
-| Loading and UI | `ftplugin/typst.lua` activates `lua/typst/init.lua`. See `commands.lua`, `picker.lua`, `statusline.lua` and `health.lua` in the same Lua directory. |
-| Configuration and writing | `config.lua`, `project.lua`, `lsp.lua` and [project guide](doc/project.md). |
-| Lecture editing | `context.lua`, `snippets.lua`, `math.lua` and [math guide](doc/math.md). |
-| PDF and browser preview | `compile.lua`, `preview.lua` and [preview guide](doc/preview.md). |
-| Academic workflow | `citations.lua`, [citation guide](doc/citations.md), `tests/fixtures/citations/`, `navigation.lua` and `integrations.lua`. |
-| Verification | `tests/run.lua` runs the Lua test files. The GitHub Actions definition is local in `.github/workflows/test.yml`. |
+The dedicated `typst-qa` agent in the `typst.nvim QA` tab reproduced and
+corrected a stale fixture assertion during final verification. The bare,
+parser-only, real-tool and integration runs passed on Neovim 0.11.0 and
+0.13.0. Verified workflows included Unicode compiler diagnostic columns,
+Chrome source jumps in both directions, confirmation and cancellation in
+Snacks, Telescope and fzf-lua, Markview coexistence, LuaSnip, a 35-chapter
+outline and PDF build, and pin and unpin during active preview.
 
-The four GPT-6.2 Sol medium agents in the separate Herdr tab `typst.nvim`
-finished their assignments and confirmed reading this file first. The names
-were `typst-editor` (math), `typst-api` (config, project and LSP),
-`typst-backend` (health, compiler and preview) and `typst-vcs` (CI and citations).
-Their changes are already in this shared working tree. If continuing the
-requested swarm, use the Herdr skill, verify `HERDR_ENV=1`, rediscover live
-agents and read their state before dispatching. Give each agent disjoint files
-and require this file as its first read. In this environment the `pcodex`
-shell alias supported the requested model. The default work profile rejected it.
-
-### Reproduce the checks
-
-Run from the repository root. The first command opens a new note with the
-plugin and the locally installed parser, if available.
-
-```sh
-nvim --clean --cmd 'set rtp^=. rtp+=~/.local/share/nvim/site' notes.typ
-NVIM_LOG_FILE=/dev/null nvim --clean --headless -l tests/run.lua
-```
-
-In the note, run `:checkhealth typst` and `:Typst profile lecture`. In Insert
-mode type `$ ;a`, pause, then type ` + ;b $`. Check the source, Normal-mode
-symbols and Insert-mode reveal before saving. Without a parser use
-`:Typst snippets`. Use `:Typst profile default` for manual expansion only.
-
-Real-tool tests are opt-in. Set the following variables to available absolute
-executable paths. Omit a missing tool's variable. Add the parser and optional
-LuaSnip directories to the runtime path as appropriate for the machine.
-
-```sh
-export TYPST_TEST_TINYMIST="$HOME/.local/share/nvim/mason/bin/tinymist"
-if command -v typst >/dev/null; then export TYPST_TEST_TYPST="$(command -v typst)"; fi
-NVIM_LOG_FILE=/dev/null nvim --clean --headless \
-  --cmd 'set rtp+=~/.local/share/nvim/site rtp+=~/.local/share/nvim/lazy/LuaSnip' \
-  -l tests/run.lua
-```
-
-**Verified locally on macOS arm64.** The combined suite passed on Neovim
-0.11.0 and 0.13.0 with isolated data, with the Typst parser, and with LuaSnip,
-Tinymist 0.15.14 and Typst CLI 0.14.2. The older Neovim and CLI were temporary
-test downloads. Do not depend on them remaining installed. Additional checks
-covered a new unsaved lecture note, 600 input characters in a 10,000-line
-buffer, a 35-chapter outline and PDF build, local template initialization,
-real citation lookup, preservation of a good PDF after a failed compile, and
-live refresh from an unsaved chapter using a test viewer. Tinymist served HTML
-over loopback with the GUI opener replaced. Some checks used temporary scripts.
-
-### Resume in this order
-
-1. Finish the README and user-facing help. Cover local installation, a first
-   note, commands and mappings, picker choice, statusline fields, navigation,
-   figures, templates, package discovery and provider registration. Link the
-   four guides. Verify examples against actual exports and command completion.
-2. Extend repeatable integration coverage for the temporary checks above.
-   Exercise real picker selection and cancellation with Snacks, Telescope and
-   fzf-lua. Check existing mappings and renderer coexistence. Verify actual
-   desktop reload with Skim, Zathura and SumatraPDF on their supported systems
-   and browser source jumps in both directions. These GUI checks and hosted
-   CI are still unverified.
-3. Check project entry changes during an active preview. Currently the session
-   follows the entry chosen at startup until restarted. Check stale callbacks
-   and cleanup across pin changes, buffer switches and profile switches. Keep
-   automatic editing conservative when input advances before expansion.
-4. Rerun the suite with and without optional tools on both supported Neovim
-   versions. Record concrete results and remaining gaps. Leave publication,
-   licensing and release decisions to the owner.
+Still pending are desktop PDF reload checks with Skim on macOS, Zathura on
+Linux and SumatraPDF on Windows, plus hosted CI. Follow the
+[verification guide](tests/README.md) for reproduction steps.
 
 ## Project specification
 

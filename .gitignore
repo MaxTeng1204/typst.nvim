@@ -4,3 +4,5 @@ nvim.log
 *.swp
 *.swo
 *~
+
+/doc/tags
