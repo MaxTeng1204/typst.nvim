@@ -41,7 +41,7 @@ to select one.
 
 | Backend | Requirements and behavior |
 |---|---|
-| `browser` | Tinymist serves the document on an ephemeral loopback port. Supports editor-to-preview scrolling and uses Tinymist’s source-jump notifications for inverse navigation. |
+| `browser` | Tinymist serves the document on an ephemeral loopback port. Supports editor-to-preview scrolling and returns to the source when you double-click rendered text. |
 | `skim` | Install Skim on macOS and enable **Check for file changes** and **Reload automatically** in Skim’s preferences. |
 | `zathura` | Install Zathura and a PDF plugin on Linux. Keep file monitoring enabled so the document reloads after changes. |
 | `sumatra` | Install SumatraPDF on Windows or put the portable executable on PATH. Keep `ReloadModifiedDocuments` enabled in its advanced settings. |

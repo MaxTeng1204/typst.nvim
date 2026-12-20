@@ -142,6 +142,7 @@ local function jump(session, path, line, character)
   if not ok then
     notify(tostring(err))
   end
+  return ok
 end
 
 local function refresh_pdf(session, quiet)
@@ -278,6 +279,16 @@ local function start_browser(session)
           open()
         end
       end)
+    end,
+    show_document = function(params)
+      if type(params) ~= "table" or params.external or type(params.uri) ~= "string"
+          or not vim.startswith(params.uri, "file:///") or type(params.selection) ~= "table" then
+        return false
+      end
+      local pos = params.selection.start
+      local ok, path = pcall(vim.uri_to_fname, params.uri)
+      return ok and type(pos) == "table" and vim.endswith(path, ".typ")
+        and jump(session, path, pos.line, pos.character) or false
     end,
     notification = function(method, params)
       if method == "tinymist/preview/scrollSource" and type(params) == "table" and type(params.start) == "table" then

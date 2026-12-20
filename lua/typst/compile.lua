@@ -138,6 +138,10 @@ function M._start_tinymist(buf, root, overrides, callbacks)
       end
     end),
     server_request = function(method, params)
+      if method == "window/showDocument" then
+        local success = not closing and callbacks.show_document and callbacks.show_document(params)
+        return { success = success or false }
+      end
       if method == "workspace/configuration" then
         return vim.tbl_map(function()
           return settings

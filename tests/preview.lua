@@ -151,7 +151,16 @@ local ok, failure = pcall(function()
   api.nvim_buf_set_lines(buf, 0, -1, false, { "first", "α end" })
   handlers.notification("tinymist/preview/scrollSource", { filepath = path, start = { 1, 2 } })
   assert(vim.deep_equal(api.nvim_win_get_cursor(0), { 2, 2 }))
+  local request = { uri = vim.uri_from_fname(path), selection = { start = { line = 0, character = 3 } } }
+  assert(handlers.show_document(request))
+  assert(vim.deep_equal(api.nvim_win_get_cursor(0), { 1, 3 }))
+  request.uri = vim.uri_from_fname(vim.fs.dirname(root) .. "/outside.typ")
+  assert(not handlers.show_document(request))
+  request.uri = "https://example.org/main.typ"
+  assert(not handlers.show_document(request))
+  request.uri = vim.uri_from_fname(path)
   preview.stop()
+  assert(not handlers.show_document(request))
   assert(logs.browser_stop and preview.status() == "stopped")
 
   local pinned = vim.fs.joinpath(root, "preview-pinned-test.typ")
