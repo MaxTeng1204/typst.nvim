@@ -1,0 +1,11 @@
+yaml2021:
+  type: Article
+  title: >-
+    Structured Bibliography
+    Data
+  author:
+    - "Hopper, Grace"
+    - "Johnson, Katherine"
+  date: 2021-08-02
+  url:
+    value: https://example.com/metadata
