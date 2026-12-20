@@ -41,14 +41,20 @@ local function test_compiler(tinymist, cli)
     assert(vim.fn.readfile(pdf, "b", 1)[1]:match("^%%PDF"))
     assert(events[#events].success and events[#events].entry == entry)
 
-    vim.fn.writefile({ "#missing_symbol()" }, chapter)
+    local prefix = "🧮 αβ #"
+    local invalid = { prefix .. "missing_symbol()" }
+    vim.fn.writefile(invalid, chapter)
+    api.nvim_buf_set_lines(buf, 0, -1, false, invalid)
+    vim.bo[buf].modified = false
     local previous = table.concat(vim.fn.readfile(pdf, "b"), "\n")
     compile.pdf(buf, function()
       error("Callback ran for a failed compile")
     end)
     await_status("error")
     assert(table.concat(vim.fn.readfile(pdf, "b"), "\n") == previous)
-    assert(vim.diagnostic.get(buf)[1].message:find("missing_symbol", 1, true))
+    local diagnostic = vim.diagnostic.get(buf)[1]
+    assert(diagnostic.message:find("missing_symbol", 1, true))
+    assert(diagnostic.col == #prefix, vim.inspect(diagnostic))
     assert(events[#events].success == false)
 
     if tinymist then
@@ -56,7 +62,7 @@ local function test_compiler(tinymist, cli)
       assert(vim.bo[buf].modified)
       compile.pdf(buf)
       await_status("success")
-      assert(vim.fn.readfile(chapter)[1] == "#missing_symbol()")
+      assert(vim.deep_equal(vim.fn.readfile(chapter), invalid))
       assert(#vim.diagnostic.get(buf) == 0)
       if vim.fn.executable("pdfinfo") == 1 then
         assert(vim.wait(5000, function()
@@ -105,6 +111,8 @@ local ok, failure = pcall(function()
   if typst and vim.fn.executable(typst) == 1 then
     test_compiler(nil, typst)
     vim.fn.writefile({ "Saved chapter" }, chapter)
+    api.nvim_buf_set_lines(buf, 0, -1, false, { "Saved chapter" })
+    vim.bo[buf].modified = false
   end
   if tinymist and vim.fn.executable(tinymist) == 1 then
     test_compiler(tinymist)

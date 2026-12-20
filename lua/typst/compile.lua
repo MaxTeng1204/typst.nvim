@@ -184,12 +184,18 @@ function M._start_tinymist(buf, root, overrides, callbacks)
   return session
 end
 
-local function diagnostic_target(job, path, diagnostic)
+local function diagnostic_target(job, path, diagnostic, encoding)
   if not M._inside(path, job.root) then
     return
   end
   local buf = vim.fn.bufnr(path)
   if buf >= 0 and api.nvim_buf_is_loaded(buf) then
+    if encoding and encoding ~= "utf-8" then
+      local row = diagnostic.lnum
+      local line = api.nvim_buf_get_lines(buf, row, row + 1, false)[1]
+      if not line then return end
+      diagnostic.col = vim.str_byteindex(line, encoding, diagnostic.col, false)
+    end
     job.diagnostics[buf] = job.diagnostics[buf] or {}
     table.insert(job.diagnostics[buf], diagnostic)
   end
@@ -214,11 +220,12 @@ local function cli_diagnostics(job, stderr)
       path = vim.fs.normalize(path)
       diagnostic_target(job, path, {
         lnum = tonumber(row) - 1,
-        col = tonumber(col) - 1,
+        -- Typst CLI locations use one-based lines and zero-based character offsets.
+        col = tonumber(col),
         severity = kind == "error" and vim.diagnostic.severity.ERROR or vim.diagnostic.severity.WARN,
         message = description,
         source = "Typst",
-      })
+      }, "utf-32")
     end
   end
 end
@@ -384,6 +391,7 @@ function M._pdf(buf, entry, opts, callback)
   temp = vim.fs.joinpath(staging, "document.pdf")
 
   if use_lsp then
+    local encoding
     local state, err = M._start_tinymist(buf, root, {
       outputPath = temp:gsub("%.pdf$", ""),
       rootPath = root,
@@ -395,6 +403,7 @@ function M._pdf(buf, entry, opts, callback)
           finish(init_error or "Tinymist initialization failed.")
           return
         end
+        encoding = session.encoding
         session.refresh(opts.unsaved ~= false, false)
         session.command("exportPdf", { entry }, function(export_error, result)
           if cancelled then
@@ -420,7 +429,7 @@ function M._pdf(buf, entry, opts, callback)
               message = item.message,
               severity = item.severity,
               source = "Typst",
-            })
+            }, encoding)
           end
         end
       end,
