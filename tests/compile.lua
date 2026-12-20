@@ -1,0 +1,126 @@
+local api = vim.api
+local compile = require("typst.compile")
+local original_project = package.loaded["typst.project"]
+local original_config = package.loaded["typst.config"]
+local original_command = compile._tinymist_command
+local original_notify = vim.notify
+local dir = assert(vim.uv.fs_mkdtemp(vim.fs.joinpath(vim.fn.getcwd(), ".typst-compile-XXXXXX")))
+dir = vim.uv.fs_realpath(dir)
+local entry = vim.fs.joinpath(dir, "paper.typ")
+local chapter = vim.fs.joinpath(dir, "chapter.typ")
+local build = vim.fs.joinpath(dir, "build result")
+local pdf = vim.fs.joinpath(build, "paper.pdf")
+local enabled = true
+local messages = {}
+local events = {}
+local group = api.nvim_create_augroup("TypstCompileTest", { clear = true })
+local initial_buf = api.nvim_get_current_buf()
+local buf
+
+local function await_status(status)
+  assert(vim.wait(10000, function()
+    return compile.status(buf) == status
+  end), vim.inspect(messages))
+end
+
+local function test_compiler(tinymist, cli)
+  compile._tinymist_command = function()
+    return tinymist and { tinymist } or nil
+  end
+  local old_path = vim.env.PATH
+  if cli then
+    vim.env.PATH = vim.fs.dirname(cli) .. (vim.fn.has("win32") == 1 and ";" or ":") .. old_path
+  end
+  local ok, err = pcall(function()
+    local compiled
+    compile.pdf(buf, function(path)
+      compiled = path
+    end)
+    await_status("success")
+    assert(compiled == pdf)
+    assert(vim.fn.readfile(pdf, "b", 1)[1]:match("^%%PDF"))
+    assert(events[#events].success and events[#events].entry == entry)
+
+    vim.fn.writefile({ "#missing_symbol()" }, chapter)
+    local previous = table.concat(vim.fn.readfile(pdf, "b"), "\n")
+    compile.pdf(buf, function()
+      error("Callback ran for a failed compile")
+    end)
+    await_status("error")
+    assert(table.concat(vim.fn.readfile(pdf, "b"), "\n") == previous)
+    assert(vim.diagnostic.get(buf)[1].message:find("missing_symbol", 1, true))
+    assert(events[#events].success == false)
+
+    if tinymist then
+      api.nvim_buf_set_lines(buf, 0, -1, false, { "Unsaved chapter", "#pagebreak()", "Second page" })
+      assert(vim.bo[buf].modified)
+      compile.pdf(buf)
+      await_status("success")
+      assert(vim.fn.readfile(chapter)[1] == "#missing_symbol()")
+      assert(#vim.diagnostic.get(buf) == 0)
+      if vim.fn.executable("pdfinfo") == 1 then
+        assert(vim.wait(5000, function()
+          return compile.pages(buf) == 2
+        end))
+      end
+    end
+    assert(#vim.fn.glob(vim.fs.joinpath(build, ".typst-nvim-*"), false, true) == 0)
+  end)
+  vim.env.PATH = old_path
+  assert(ok, err)
+end
+
+local ok, failure = pcall(function()
+  vim.notify = function(message)
+    table.insert(messages, message)
+  end
+  package.loaded["typst.project"] = {
+    entry = function(_, callback) callback(entry) end,
+    get_root = function() return dir end,
+    options = function() return { project = { output = build } } end,
+  }
+  package.loaded["typst.config"] = {
+    get = function() return { compile = { enabled = enabled } } end,
+  }
+  api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "TypstCompileFinished",
+    callback = function(args) table.insert(events, args.data) end,
+  })
+
+  vim.fn.writefile({ "= Paper", '#include "chapter.typ"' }, entry)
+  vim.fn.writefile({ "Saved chapter" }, chapter)
+  buf = vim.fn.bufadd(chapter)
+  vim.cmd("noautocmd call bufload(" .. buf .. ")")
+  assert(compile.status(buf) == "idle" and compile.pages(buf) == nil)
+
+  enabled = false
+  compile.pdf(buf)
+  assert(compile.status(buf) == "error" and messages[#messages]:find("disabled", 1, true))
+  assert(vim.fn.isdirectory(build) == 0)
+  enabled = true
+
+  local tinymist = vim.env.TYPST_TEST_TINYMIST
+  local typst = vim.env.TYPST_TEST_TYPST
+  if typst and vim.fn.executable(typst) == 1 then
+    test_compiler(nil, typst)
+    vim.fn.writefile({ "Saved chapter" }, chapter)
+  end
+  if tinymist and vim.fn.executable(tinymist) == 1 then
+    test_compiler(tinymist)
+  end
+end)
+
+api.nvim_del_augroup_by_id(group)
+if buf and api.nvim_buf_is_valid(buf) then
+  api.nvim_buf_delete(buf, { force = true })
+end
+if api.nvim_buf_is_valid(initial_buf) then
+  api.nvim_set_current_buf(initial_buf)
+end
+vim.fn.delete(dir, "rf")
+package.loaded["typst.project"] = original_project
+package.loaded["typst.config"] = original_config
+compile._tinymist_command = original_command
+vim.notify = original_notify
+assert(ok, failure)
