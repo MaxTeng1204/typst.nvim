@@ -1,0 +1,503 @@
+local M = {}
+local api = vim.api
+local compile = require("typst.compile")
+local project = require("typst.project")
+local config = require("typst.config")
+local backends = {}
+local sessions = {}
+local pending = {}
+local associated = {}
+local group
+
+local function buffer(buf)
+  return buf and buf ~= 0 and buf or api.nvim_get_current_buf()
+end
+
+local function notify(message, level)
+  vim.notify(message, level or vim.log.levels.WARN, { title = "Typst preview" })
+end
+
+local function emit(action, session)
+  api.nvim_exec_autocmds("User", {
+    pattern = "TypstPreview" .. action,
+    modeline = false,
+    data = { buf = session.buf, entry = session.entry, backend = session.name, path = session.path, url = session.url },
+  })
+end
+
+local function active(session)
+  return sessions[session.entry] == session
+end
+
+local function stop_timer(session)
+  if session.timer and not session.timer:is_closing() then
+    session.timer:stop()
+    session.timer:close()
+  end
+  session.timer = nil
+end
+
+local function stop(session, reason)
+  if not active(session) then
+    return
+  end
+  sessions[session.entry] = nil
+  stop_timer(session)
+  if session.startup and not session.startup:is_closing() then
+    session.startup:stop()
+    session.startup:close()
+  end
+  if session.cancel then
+    session.cancel()
+  end
+  if session.rpc then
+    session.rpc.stop()
+  end
+  if session.backend.stop and session.opened then
+    local ok, err = pcall(session.backend.stop, session.handle)
+    if not ok then
+      notify(tostring(err))
+    end
+  end
+  if not next(sessions) then
+    api.nvim_del_augroup_by_id(group)
+    group = nil
+    associated = {}
+  else
+    for buf, match in pairs(associated) do
+      if match == session then
+        associated[buf] = nil
+      end
+    end
+  end
+  if reason then
+    notify(reason, vim.log.levels.ERROR)
+  end
+  emit("Stopped", session)
+end
+
+local function lookup(buf)
+  if associated[buf] then
+    return associated[buf]
+  end
+  if not next(sessions) then
+    return
+  end
+  local path = api.nvim_buf_get_name(buf)
+  local exact = sessions[path]
+  if exact then
+    associated[buf] = exact
+    return exact
+  end
+  local root = project.get_root(buf)
+  local candidate
+  for _, session in pairs(sessions) do
+    if root == session.root and compile._inside(path, root) then
+      if candidate then
+        return
+      end
+      candidate = session
+    end
+  end
+  associated[buf] = candidate
+  return candidate
+end
+
+local function jump(session, path, line, character)
+  if not active(session) or type(path) ~= "string" or type(line) ~= "number"
+      or type(character) ~= "number" or line < 0 or character < 0
+      or line % 1 ~= 0 or character % 1 ~= 0 or not compile._inside(path, session.root) then
+    return
+  end
+  local resolved = vim.uv.fs_realpath(path)
+  if resolved and not compile._inside(resolved, vim.uv.fs_realpath(session.root) or session.root) then
+    return
+  end
+  local buf = vim.fn.bufnr(path)
+  if buf == -1 then
+    if not resolved or vim.fn.filereadable(path) == 0 then
+      return
+    end
+    buf = vim.fn.bufadd(path)
+  end
+  local ok, err = pcall(function()
+    vim.fn.bufload(buf)
+    local win = api.nvim_win_is_valid(session.win) and session.win or api.nvim_get_current_win()
+    api.nvim_win_set_buf(win, buf)
+    api.nvim_set_current_win(win)
+    local row = math.min(line + 1, api.nvim_buf_line_count(buf))
+    local text = api.nvim_buf_get_lines(buf, row - 1, row, true)[1]
+    local encoding = session.rpc and session.rpc.encoding or "utf-8"
+    api.nvim_win_set_cursor(win, { row, vim.str_byteindex(text, encoding, character, false) })
+  end)
+  if not ok then
+    notify(tostring(err))
+  end
+end
+
+local function refresh_pdf(session, quiet)
+  if session.cancel then
+    session.cancel()
+  end
+  local generation = compile._sequence()
+  session.generation = generation
+  session.cancel = compile._pdf(session.buf, session.entry, {
+    root = session.root,
+    sequence = generation,
+    unsaved = session.unsaved and session.update ~= "on_save",
+    quiet = quiet,
+  }, function(path)
+    if not active(session) or session.generation ~= generation then
+      return
+    end
+    session.cancel = nil
+    if not path then
+      return
+    end
+    session.path = path
+    if session.opened then
+      if session.backend.update then
+        local ok, err = pcall(session.backend.update, session.handle, path)
+        if not ok then
+          notify(tostring(err))
+        end
+      end
+      emit("Updated", session)
+      return
+    end
+    local ok, handle = pcall(session.backend.open, path, function(file, line, character)
+      vim.schedule(function()
+        jump(session, file, line, character)
+      end)
+    end, function(err)
+      vim.schedule(function()
+        if err then
+          stop(session, err)
+        end
+      end)
+    end)
+    if not ok then
+      stop(session, tostring(handle))
+      return
+    end
+    session.handle = handle
+    session.opened = true
+    emit("Started", session)
+  end)
+end
+
+local function refresh(session, quiet)
+  stop_timer(session)
+  if session.name == "browser" then
+    if session.opened then
+      session.rpc.refresh(session.update ~= "on_save", true)
+      emit("Updated", session)
+    end
+  else
+    refresh_pdf(session, quiet)
+  end
+end
+
+local function start_browser(session)
+  local rpc, err = compile._start_tinymist(session.buf, session.root, {
+    exportPdf = "never",
+    rootPath = session.root,
+  }, {
+    ready = function(connection, init_error)
+      if not connection then
+        stop(session, init_error or "Could not initialize Tinymist.")
+        return
+      end
+      connection.refresh(session.update ~= "on_save", true)
+      connection.command("doStartPreview", { {
+        "--data-plane-host=127.0.0.1:0",
+        "--control-plane-host=127.0.0.1:0",
+        "--no-open",
+        "--refresh-style=on-type",
+        "--task-id=typst-nvim",
+        session.entry,
+      } }, function(preview_error, result)
+        local port = type(result) == "table" and result.dataPlanePort
+        if preview_error or type(port) ~= "number" or port % 1 ~= 0 or port < 1 or port > 65535 then
+          stop(session, preview_error or "Tinymist did not return a local browser preview port.")
+          return
+        end
+        local url = "http://127.0.0.1:" .. port
+        local opened, handle, open_error = pcall(vim.ui.open, url)
+        if not opened or not handle then
+          stop(session, tostring(open_error or handle or "Could not open the preview URL."))
+          return
+        end
+        if session.startup and not session.startup:is_closing() then
+          session.startup:stop()
+          session.startup:close()
+        end
+        session.url = url
+        session.opened = true
+        emit("Started", session)
+      end)
+    end,
+    notification = function(method, params)
+      if method == "tinymist/preview/scrollSource" and type(params) == "table" and type(params.start) == "table" then
+        jump(session, params.filepath, params.start.line or params.start[1], params.start.character or params.start[2])
+      end
+    end,
+    exit = function(exit_error)
+      stop(session, exit_error)
+    end,
+  })
+  if not rpc then
+    stop(session, err)
+    return
+  end
+  session.rpc = rpc
+  session.startup = vim.defer_fn(function()
+    if active(session) and not session.opened then
+      stop(session, "Tinymist browser preview startup timed out.")
+    end
+  end, 10000)
+end
+
+local function launch(argv, path, failure)
+  vim.list_extend(argv, { path })
+  return vim.system(argv, { detach = true }, function(result)
+    if result.code ~= 0 then
+      local message = vim.trim(result.stderr or "")
+      failure(message ~= "" and message or "PDF viewer exited with code " .. result.code .. ".")
+    end
+  end)
+end
+
+local function sumatra()
+  local exe = vim.fn.exepath("SumatraPDF.exe")
+  if exe ~= "" then
+    return exe
+  end
+  for _, env in ipairs({ "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" }) do
+    local dir = vim.env[env]
+    if dir and dir ~= "" then
+      local candidate = vim.fs.joinpath(dir, "SumatraPDF", "SumatraPDF.exe")
+      if vim.fn.executable(candidate) == 1 then
+        return candidate
+      end
+    end
+  end
+  error("Install SumatraPDF or put SumatraPDF.exe on PATH.", 0)
+end
+
+backends.skim = {
+  open = function(path, _, failure)
+    assert(vim.fn.has("mac") == 1, "Skim requires macOS.")
+    return launch({ "open", "-a", "Skim" }, path, failure)
+  end,
+}
+
+backends.zathura = {
+  open = function(path, _, failure)
+    assert(vim.fn.executable("zathura") == 1, "Install Zathura and its PDF plugin for PDF preview.")
+    return launch({ "zathura" }, path, failure)
+  end,
+}
+
+backends.sumatra = {
+  open = function(path, _, failure)
+    assert(vim.fn.has("win32") == 1, "SumatraPDF requires Windows.")
+    return launch({ sumatra(), "-reuse-instance" }, path, failure)
+  end,
+}
+
+local function watch()
+  if group then
+    return
+  end
+  group = api.nvim_create_augroup("TypstPreview", { clear = true })
+  api.nvim_create_autocmd("BufEnter", {
+    group = group,
+    pattern = "*.typ",
+    callback = function(args)
+      associated[args.buf] = nil
+      lookup(args.buf)
+    end,
+  })
+  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP", "BufWritePost" }, {
+    group = group,
+    pattern = "*.typ",
+    callback = function(args)
+      local session = associated[args.buf] or lookup(args.buf)
+      if not session or session.update == "manual" then
+        return
+      end
+      if args.event == "BufWritePost" then
+        refresh(session, true)
+      elseif session.update == "on_type" and session.unsaved then
+        stop_timer(session)
+        if session.cancel then
+          session.cancel()
+          session.cancel = nil
+        end
+        session.timer = vim.defer_fn(function()
+          session.timer = nil
+          if active(session) then
+            refresh(session, true)
+          end
+        end, session.delay)
+      end
+    end,
+  })
+  api.nvim_create_autocmd("BufUnload", {
+    group = group,
+    callback = function(args)
+      pending[args.buf] = nil
+      local session = associated[args.buf]
+      associated[args.buf] = nil
+      if session and session.buf == args.buf then
+        stop(session)
+      end
+    end,
+  })
+  api.nvim_create_autocmd("VimLeavePre", {
+    group = group,
+    callback = function()
+      local current = vim.tbl_values(sessions)
+      for _, session in ipairs(current) do
+        stop(session)
+      end
+    end,
+  })
+end
+
+function M.register(name, backend)
+  assert(type(name) == "string" and name:match("^[%w_-]+$") and name ~= "browser", "Invalid custom preview backend name.")
+  if type(backend) == "table" and backend.command then
+    local command = vim.deepcopy(backend.command)
+    assert(vim.islist(command) and #command > 0, "A preview command must be a non-empty list of strings.")
+    for _, arg in ipairs(command) do
+      assert(type(arg) == "string" and arg ~= "", "Preview command arguments must be non-empty strings.")
+    end
+    backend = vim.tbl_extend("force", backend, {
+      open = function(path, _, failure)
+        return launch(vim.deepcopy(command), path, failure)
+      end,
+    })
+  end
+  assert(type(backend) == "table" and type(backend.open) == "function", "A preview backend must define an open function or command.")
+  for _, method in ipairs({ "update", "sync", "stop" }) do
+    assert(backend[method] == nil or type(backend[method]) == "function", "Preview backend " .. method .. " must be a function.")
+  end
+  backends[name] = vim.tbl_extend("force", {}, backend)
+end
+
+function M.start(name)
+  local buf = api.nvim_get_current_buf()
+  local opts = config.get(buf).preview
+  if not opts.enabled then
+    notify("Preview is disabled.")
+    return
+  end
+  local win = api.nvim_get_current_win()
+  name = name or opts.backend
+  local backend = backends[name]
+  if name ~= "browser" and not backend then
+    notify("Unknown preview backend: " .. tostring(name))
+    return
+  end
+  local token = {}
+  pending[buf] = token
+  project.entry(buf, function(entry)
+    if pending[buf] ~= token or not api.nvim_buf_is_loaded(buf) then
+      return
+    end
+    pending[buf] = nil
+    if not entry then return end
+    local root = project.get_root(buf) or vim.fs.dirname(entry)
+    local existing = sessions[entry]
+    if existing and existing.name == name then
+      associated[buf] = existing
+      return
+    end
+    local current = associated[buf]
+    if current and current.buf == buf then
+      stop(current)
+    end
+    if existing then
+      stop(existing)
+    end
+    if not compile._inside(entry, root) then
+      notify("The Typst entry is outside the project root.")
+      return
+    end
+    local session = {
+      buf = buf, win = win, root = root, entry = entry, name = name, backend = backend or {},
+      update = opts.update, delay = opts.delay or 500, unsaved = compile._tinymist_command(buf) ~= nil,
+    }
+    sessions[entry] = session
+    associated[buf] = session
+    watch()
+    if name == "browser" then
+      start_browser(session)
+    else
+      if session.update == "on_type" then
+        notify(session.unsaved and "Live PDF preview can write output from unsaved edits."
+          or "Live PDF preview updates on save. Install Tinymist to preview unsaved edits.", vim.log.levels.INFO)
+      end
+      refresh_pdf(session, false)
+    end
+  end)
+end
+
+function M.stop(buf)
+  local target = buffer(buf)
+  pending[target] = nil
+  local session = buf and associated[target] or lookup(target)
+  if session and (not buf or session.buf == target) then
+    stop(session)
+  end
+end
+
+function M.refresh()
+  local session = lookup(api.nvim_get_current_buf())
+  if session then
+    refresh(session, false)
+  else
+    notify("Start a Typst preview before refreshing.")
+  end
+end
+
+function M.sync()
+  local buf = api.nvim_get_current_buf()
+  local session = lookup(buf)
+  if not session or not session.opened then
+    notify("Start a Typst preview before synchronizing.")
+    return
+  end
+  local file = api.nvim_buf_get_name(buf)
+  if not compile._inside(file, session.root) or not vim.endswith(file, ".typ") then
+    return
+  end
+  session.win = api.nvim_get_current_win()
+  local cursor = api.nvim_win_get_cursor(session.win)
+  if session.rpc then
+    local character = vim.str_utfindex(api.nvim_get_current_line(), session.rpc.encoding, cursor[2], false)
+    session.rpc.command("scrollPreview", { "typst-nvim", {
+      event = "panelScrollTo", filepath = file, line = cursor[1] - 1, character = character,
+    } }, function(err)
+      if err then
+        notify(err)
+      end
+    end)
+  elseif session.backend.sync then
+    local ok, err = pcall(session.backend.sync, session.handle, file, cursor[1] - 1, cursor[2])
+    if not ok then
+      notify(tostring(err))
+    end
+  else
+    notify("This viewer reloads the PDF. Source synchronization is available in the Tinymist browser preview.")
+  end
+end
+
+function M.status(buf)
+  local session = associated[buffer(buf)]
+  return session and (session.opened and session.name or "starting") or "stopped"
+end
+
+return M
