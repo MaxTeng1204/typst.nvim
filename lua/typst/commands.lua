@@ -51,21 +51,25 @@ local function run(name, arg)
 end
 
 local function complete(lead, line, cursor)
-  local name = line:sub(1, cursor):match("Typst%s+(%S+)%s+")
+  local ok, parsed = pcall(api.nvim_parse_cmd, line:sub(1, cursor - #lead), {})
+  if not ok then return {} end
+  local name, action = unpack(parsed.args)
   local items
-  if not name then
+  if #parsed.args == 0 then
     items = vim.tbl_keys(commands)
+  elseif name == "preview" and action == "start" and #parsed.args == 2 then
+    items = { "browser", "skim", "zathura", "sumatra" }
+  elseif #parsed.args ~= 1 then
+    return {}
   elseif name == "profile" then
     items = typst.config.names()
-  elseif name == "preview" and line:sub(1, cursor):match("preview%s+start%s+") then
-    items = { "browser", "skim", "zathura", "sumatra" }
   elseif name == "package" or name == "template" then
     items = { "online" }
   elseif commands[name] then
     items = commands[name][3]
   end
   if items == "file" then return vim.fn.getcompletion(lead, "file") end
-  return vim.tbl_filter(function(item) return vim.startswith(item, lead) end, vim.deepcopy(items or {}))
+  return vim.tbl_filter(function(item) return vim.startswith(item, lead) end, items or {})
 end
 
 local bindings = {
@@ -78,38 +82,42 @@ function M.detach(buf)
   local state = installed[buf]
   if not state then return end
   installed[buf] = nil
-  if state.command then pcall(api.nvim_buf_del_user_command, buf, "Typst") end
-  for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
-    if map.desc and state[map.desc] == map.rhs then vim.keymap.del("n", map.lhs, { buffer = buf }) end
-  end
+  pcall(api.nvim_buf_del_user_command, buf, "Typst")
+  api.nvim_buf_call(buf, function()
+    for lhs, map in pairs(state) do
+      if vim.deep_equal(map, vim.fn.maparg(lhs, "n", false, true)) then
+        vim.keymap.del("n", lhs, { buffer = buf })
+      end
+    end
+  end)
 end
 
 function M.attach(buf, opts)
   M.detach(buf)
-  local state = {}
-  installed[buf] = state
-  if vim.fn.exists(":Typst") ~= 2 then
+  api.nvim_buf_call(buf, function()
+    if vim.fn.exists(":Typst") == 2 then return end
+    local state = {}
+    installed[buf] = state
     api.nvim_buf_create_user_command(buf, "Typst", function(cmd)
       local name, arg = cmd.args:match("^(%S+)%s*(.*)$")
       local ok, err = pcall(run, name, arg ~= "" and arg or nil)
       if not ok then vim.notify(tostring(err), vim.log.levels.ERROR) end
     end, { nargs = "*", complete = complete, desc = "Typst actions" })
-    state.command = true
-  end
-  if not state.command then return end
-  local function map(lhs, rhs, desc)
-    if vim.fn.maparg(lhs, "n") ~= "" then return end
-    vim.keymap.set("n", lhs, rhs, { buffer = buf, silent = true, desc = desc })
-    state[desc] = rhs
-  end
-  for _, binding in ipairs(bindings) do
-    local key, title, action = unpack(binding)
-    if opts[commands[action][1]].enabled then
-      local plug = "<Plug>(Typst" .. title .. ")"
-      map(plug, "<Cmd>Typst " .. action .. "<CR>", "Typst: " .. title)
-      if opts.mappings.enabled then map(opts.mappings.prefix .. key, plug, "Typst " .. title) end
+    local function map(lhs, rhs, desc)
+      if vim.fn.mapcheck(lhs, "n") ~= "" then return end
+      vim.keymap.set("n", lhs, rhs, { buffer = buf, silent = true, desc = desc })
+      local mapping = vim.fn.maparg(lhs, "n", false, true)
+      state[mapping.lhs] = mapping
     end
-  end
+    for _, binding in ipairs(bindings) do
+      local key, title, action = unpack(binding)
+      if opts[commands[action][1]].enabled then
+        local plug = "<Plug>(Typst" .. title .. ")"
+        map(plug, "<Cmd>Typst " .. action .. "<CR>", "Typst: " .. title)
+        if opts.mappings.enabled then map(opts.mappings.prefix .. key, plug, "Typst " .. title) end
+      end
+    end
+  end)
 end
 
 return M
