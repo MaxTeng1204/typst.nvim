@@ -32,8 +32,10 @@ preview refreshes from saved files. Use `"on_save"` for saved-source updates or
 `"manual"` for explicit refreshes. Tinymist may also observe changes to files
 on disk, including files changed outside Neovim.
 
-An active session follows the entry resolved at startup. After changing the
-project pin or entry configuration, start the desired entry again.
+An active session follows project pin and entry changes. When the resolved
+entry changes, the preview opens the new PDF or browser URL with the same
+backend. If unpinning leaves multiple possible entries, start preview again
+to select one.
 
 ## Backends
 

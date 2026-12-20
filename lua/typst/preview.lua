@@ -37,19 +37,28 @@ local function stop_timer(session)
   session.timer = nil
 end
 
+local function cancel_pdf(session)
+  local cancel = session.cancel
+  session.cancel = nil
+  session.generation = nil
+  session.finish_when_resolved = nil
+  if cancel then
+    cancel()
+  end
+end
+
 local function stop(session, reason)
   if not active(session) then
     return
   end
   sessions[session.entry] = nil
   stop_timer(session)
+  session.open_when_resolved = nil
   if session.startup and not session.startup:is_closing() then
     session.startup:stop()
     session.startup:close()
   end
-  if session.cancel then
-    session.cancel()
-  end
+  cancel_pdf(session)
   if session.rpc then
     session.rpc.stop()
   end
@@ -104,7 +113,7 @@ local function lookup(buf)
 end
 
 local function jump(session, path, line, character)
-  if not active(session) or type(path) ~= "string" or type(line) ~= "number"
+  if not active(session) or session.resolving or type(path) ~= "string" or type(line) ~= "number"
       or type(character) ~= "number" or line < 0 or character < 0
       or line % 1 ~= 0 or character % 1 ~= 0 or not compile._inside(path, session.root) then
     return
@@ -136,21 +145,10 @@ local function jump(session, path, line, character)
 end
 
 local function refresh_pdf(session, quiet)
-  if session.cancel then
-    session.cancel()
-  end
+  cancel_pdf(session)
   local generation = compile._sequence()
   session.generation = generation
-  session.cancel = compile._pdf(session.buf, session.entry, {
-    root = session.root,
-    sequence = generation,
-    unsaved = session.unsaved and session.update ~= "on_save",
-    quiet = quiet,
-  }, function(path)
-    if not active(session) or session.generation ~= generation then
-      return
-    end
-    session.cancel = nil
+  local function present(path)
     if not path then
       return
     end
@@ -183,16 +181,44 @@ local function refresh_pdf(session, quiet)
     session.handle = handle
     session.opened = true
     emit("Started", session)
+  end
+  local finished
+  local cancel = compile._pdf(session.buf, session.entry, {
+    root = session.root,
+    sequence = generation,
+    unsaved = session.unsaved and session.update ~= "on_save",
+    quiet = quiet,
+  }, function(path)
+    finished = true
+    if not active(session) or session.generation ~= generation then
+      return
+    end
+    session.cancel = nil
+    if session.resolving then
+      session.finish_when_resolved = function() present(path) end
+    else
+      present(path)
+    end
   end)
+  if not finished then
+    if active(session) and session.generation == generation then
+      session.cancel = cancel
+    elseif cancel then
+      cancel()
+    end
+  end
 end
 
 local function refresh(session, quiet)
   stop_timer(session)
+  if session.resolving or (session.name == "browser" and not session.opened) then
+    session.needs_refresh = true
+    return
+  end
+  session.needs_refresh = nil
   if session.name == "browser" then
-    if session.opened then
-      session.rpc.refresh(session.update ~= "on_save", true)
-      emit("Updated", session)
-    end
+    session.rpc.refresh(session.update ~= "on_save", true)
+    emit("Updated", session)
   else
     refresh_pdf(session, quiet)
   end
@@ -204,6 +230,9 @@ local function start_browser(session)
     rootPath = session.root,
   }, {
     ready = function(connection, init_error)
+      if not active(session) then
+        return
+      end
       if not connection then
         stop(session, init_error or "Could not initialize Tinymist.")
         return
@@ -217,24 +246,37 @@ local function start_browser(session)
         "--task-id=typst-nvim",
         session.entry,
       } }, function(preview_error, result)
+        if not active(session) then
+          return
+        end
         local port = type(result) == "table" and result.dataPlanePort
         if preview_error or type(port) ~= "number" or port % 1 ~= 0 or port < 1 or port > 65535 then
           stop(session, preview_error or "Tinymist did not return a local browser preview port.")
-          return
-        end
-        local url = "http://127.0.0.1:" .. port
-        local opened, handle, open_error = pcall(vim.ui.open, url)
-        if not opened or not handle then
-          stop(session, tostring(open_error or handle or "Could not open the preview URL."))
           return
         end
         if session.startup and not session.startup:is_closing() then
           session.startup:stop()
           session.startup:close()
         end
-        session.url = url
-        session.opened = true
-        emit("Started", session)
+        local function open()
+          local url = "http://127.0.0.1:" .. port
+          local opened, handle, open_error = pcall(vim.ui.open, url)
+          if not opened or not handle then
+            stop(session, tostring(open_error or handle or "Could not open the preview URL."))
+            return
+          end
+          session.url = url
+          session.opened = true
+          emit("Started", session)
+          if active(session) and session.needs_refresh and not session.timer then
+            refresh(session, true)
+          end
+        end
+        if session.resolving then
+          session.open_when_resolved = open
+        else
+          open()
+        end
       end)
     end,
     notification = function(method, params)
@@ -331,10 +373,7 @@ local function watch()
         refresh(session, true)
       elseif session.update == "on_type" and session.unsaved then
         stop_timer(session)
-        if session.cancel then
-          session.cancel()
-          session.cancel = nil
-        end
+        cancel_pdf(session)
         session.timer = vim.defer_fn(function()
           session.timer = nil
           if active(session) then
@@ -365,6 +404,65 @@ local function watch()
     end,
   })
 end
+
+local function launch_session(buf, win, root, entry, name, backend, opts)
+  local session = {
+    buf = buf, win = win, root = root, entry = entry, name = name, backend = backend or {},
+    update = opts.update, delay = opts.delay or 500, unsaved = compile._tinymist_command(buf) ~= nil,
+  }
+  sessions[entry] = session
+  associated[buf] = session
+  watch()
+  if name == "browser" then
+    start_browser(session)
+  else
+    refresh_pdf(session, false)
+  end
+end
+
+local function project_changed(buf)
+  local root = buf and project.get_root(buf)
+  for _, session in ipairs(vim.tbl_values(sessions)) do
+    if active(session) and (not buf or session.root == root) then
+      local token = {}
+      session.resolving = token
+      project._entry(session.buf, function(entry)
+        if not active(session) or session.resolving ~= token then
+          return
+        end
+        session.resolving = nil
+        if entry == session.entry then
+          if session.open_when_resolved then
+            local open = session.open_when_resolved
+            session.open_when_resolved = nil
+            open()
+          end
+          if active(session) and session.needs_refresh and not session.timer then
+            refresh(session, true)
+          elseif active(session) and session.finish_when_resolved then
+            local finish = session.finish_when_resolved
+            session.finish_when_resolved = nil
+            finish()
+          end
+          return
+        end
+
+        stop(session)
+        if entry and compile._inside(entry, session.root) and api.nvim_buf_is_loaded(session.buf) then
+          local opts = config.get(session.buf).preview
+          if opts.enabled and not sessions[entry] then
+            launch_session(session.buf, session.win, session.root, entry, session.name, session.backend, opts)
+          end
+          if buf and api.nvim_buf_is_loaded(buf) then
+            lookup(buf)
+          end
+        end
+      end, false)
+    end
+  end
+end
+
+project._on_change(project_changed)
 
 function M.register(name, backend)
   assert(type(name) == "string" and name:match("^[%w_-]+$") and name ~= "browser", "Invalid custom preview backend name.")
@@ -426,21 +524,11 @@ function M.start(name)
       notify("The Typst entry is outside the project root.")
       return
     end
-    local session = {
-      buf = buf, win = win, root = root, entry = entry, name = name, backend = backend or {},
-      update = opts.update, delay = opts.delay or 500, unsaved = compile._tinymist_command(buf) ~= nil,
-    }
-    sessions[entry] = session
-    associated[buf] = session
-    watch()
-    if name == "browser" then
-      start_browser(session)
-    else
-      if session.update == "on_type" then
-        notify(session.unsaved and "Live PDF preview can write output from unsaved edits."
+    launch_session(buf, win, root, entry, name, backend, opts)
+    local session = sessions[entry]
+    if session and name ~= "browser" and session.update == "on_type" then
+      notify(session.unsaved and "Live PDF preview can write output from unsaved edits."
           or "Live PDF preview updates on save. Install Tinymist to preview unsaved edits.", vim.log.levels.INFO)
-      end
-      refresh_pdf(session, false)
     end
   end)
 end
@@ -466,7 +554,7 @@ end
 function M.sync()
   local buf = api.nvim_get_current_buf()
   local session = lookup(buf)
-  if not session or not session.opened then
+  if not session or not session.opened or session.resolving then
     notify("Start a Typst preview before synchronizing.")
     return
   end
@@ -481,7 +569,7 @@ function M.sync()
     session.rpc.command("scrollPreview", { "typst-nvim", {
       event = "panelScrollTo", filepath = file, line = cursor[1] - 1, character = character,
     } }, function(err)
-      if err then
+      if err and active(session) then
         notify(err)
       end
     end)

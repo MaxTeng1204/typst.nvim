@@ -4,6 +4,17 @@ local config_file = ".typst.nvim.toml"
 local markers = { config_file, "typst.toml", ".git" }
 local contexts, files, pins, choices, scans = {}, {}, {}, {}, {}
 local empty = {}
+local listeners = {}
+
+function M._on_change(callback)
+  listeners[#listeners + 1] = callback
+end
+
+local function changed(buf)
+  for _, callback in ipairs(listeners) do
+    callback(buf)
+  end
+end
 
 local function stat(path)
   return uv.fs_stat(path)
@@ -399,9 +410,7 @@ function M._entry(buf, callback, interactive)
             end
             if usable(current, choice) then
               choices[root] = choice
-              if M._changed then
-                M._changed(ctx.buf)
-              end
+              changed(ctx.buf)
               return callback(choice, "selection")
             end
           end
@@ -448,9 +457,7 @@ function M.pin(path)
     return
   end
   pins[ctx.root] = entry
-  if M._changed then
-    M._changed(ctx.buf)
-  end
+  changed(ctx.buf)
   return entry
 end
 
@@ -458,9 +465,7 @@ function M.unpin()
   local ctx = context()
   if ctx then
     pins[ctx.root], choices[ctx.root] = nil, nil
-    if M._changed then
-      M._changed(ctx.buf)
-    end
+    changed(ctx.buf)
   end
 end
 
@@ -480,9 +485,7 @@ vim.api.nvim_create_autocmd("BufWritePost", {
   pattern = config_file,
   callback = function()
     files, contexts, scans = {}, {}, {}
-    if M._changed then
-      M._changed()
-    end
+    changed()
   end,
 })
 
@@ -490,9 +493,7 @@ vim.api.nvim_create_autocmd("BufWritePost", {
   pattern = { "main.typ", "typst.toml" },
   callback = function()
     contexts, scans = {}, {}
-    if M._changed then
-      M._changed()
-    end
+    changed()
   end,
 })
 

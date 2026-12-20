@@ -82,7 +82,7 @@ local function sync(buf, client)
   end, false)
 end
 
-project._changed = function(buf)
+project._on_change(function(buf)
   local expected_root = buf and project.get_root(buf)
   local visited = {}
   for attached in pairs(managed) do
@@ -95,7 +95,7 @@ project._changed = function(buf)
       end
     end
   end
-end
+end)
 
 function M.attach(buf)
   buf = (buf == nil or buf == 0) and api.nvim_get_current_buf() or buf
