@@ -66,7 +66,7 @@ end
 
 local function redraw(buf)
   if api.nvim_buf_is_loaded(buf) then
-    api.nvim__redraw({ buf = buf, valid = false })
+    api.nvim__redraw({ buf = buf, valid = false, flush = false })
   end
 end
 
