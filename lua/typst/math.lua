@@ -3,6 +3,7 @@ local api = vim.api
 local context = require("typst.context")
 local namespace = api.nvim_create_namespace("typst.nvim.math")
 local attached = {}
+local observed = setmetatable({}, { __mode = "k" })
 local query
 
 local symbols = {
@@ -115,6 +116,9 @@ function M.detach(buf)
   local state = attached[buf]
   if state then
     attached[buf] = nil
+    if state.unsubscribe then
+      state.unsubscribe()
+    end
     pcall(api.nvim_del_augroup_by_id, state.group)
     redraw(buf)
     if next(attached) == nil then
@@ -136,6 +140,7 @@ function M.attach(buf)
   if not root then
     return
   end
+  local parser = vim.treesitter.get_parser(buf, "typst")
   if not query then
     local ok, parsed = pcall(vim.treesitter.query.parse, "typst", "(math) @math")
     if not ok then
@@ -148,8 +153,29 @@ function M.attach(buf)
   end
 
   local group = api.nvim_create_augroup("TypstInlineMath" .. buf, {})
-  local state = { group = group, reveal = options.reveal, root = root, tick = api.nvim_buf_get_changedtick(buf) }
+  local state = {
+    group = group, reveal = options.reveal, root = root, tick = api.nvim_buf_get_changedtick(buf), parser = parser,
+  }
   attached[buf] = state
+  if not observed[parser] then
+    state.unsubscribe = parser:register_cbs({
+      on_changedtree = function(changes)
+        local current = attached[buf]
+        if not current or current.parser ~= parser
+          or (current.reveal == "buffer" and editing() and buf == api.nvim_get_current_buf())
+        then
+          return
+        end
+        for _, range in ipairs(changes) do
+          api.nvim__redraw({ buf = buf, range = { range[1], range[4] + 1 }, flush = false })
+        end
+      end,
+    })
+    -- Neovim 0.11 keeps the callback for the parser's lifetime.
+    if not state.unsubscribe then
+      observed[parser] = true
+    end
+  end
   api.nvim_create_autocmd({ "ModeChanged", "CursorMovedI", "WinEnter", "WinLeave" }, {
     group = group,
     buffer = buf,

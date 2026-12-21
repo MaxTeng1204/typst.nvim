@@ -37,7 +37,7 @@ local function contains(row, text, change)
       vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
     end
     -- Sample the frame before any deferred refresh can run.
-    vim.cmd("redraw!")
+    vim.cmd(change and "redraw!" or "redraw")
     local cells = {}
     for col = 1, 50 do cells[col] = vim.fn.screenstring(row, col) end
     return table.concat(cells)
@@ -48,6 +48,12 @@ local function mode(wanted, keys)
   rpc("nvim_input", keys)
   assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == wanted end))
 end
+local function type_at(keys, row, line)
+  rpc("nvim_input", keys)
+  assert(vim.wait(500, function()
+    return rpc("nvim_buf_get_lines", 0, row - 1, row, false)[1] == line
+  end), line)
+end
 
 local ok, failure = pcall(function()
   local source = {
@@ -56,6 +62,7 @@ local ok, failure = pcall(function()
     "$a/b$",
     "// $alpha$",
     "`$alpha$`",
+    "*/",
   }
   run([[
     local runtimepath, source = ...
@@ -98,10 +105,21 @@ local ok, failure = pcall(function()
   assert(vim.wait(500, function() return rpc("nvim_win_get_cursor", 0)[1] == 2 end))
   contains(2, source[1])
   contains(4, "abc β")
-  source = { "Above", source[1], "Below", "abc $beta$", source[3], source[4], source[5] }
+  source = { "Above", source[1], "Below", "abc $beta$", source[3], source[4], source[5], source[6] }
   assert(vim.deep_equal(rpc("nvim_buf_get_lines", 0, 0, -1, false), source))
   mode("n", "<Esc>")
   contains(2, "Text α + β = γ")
+
+  rpc("nvim_win_set_cursor", 0, { 1, 0 })
+  mode("i", "i")
+  type_at("/", 1, "/Above")
+  contains(2, "Text α + β = γ")
+  type_at("*", 1, "/*Above")
+  contains(2, source[2])
+  type_at("<BS>", 1, "/Above")
+  contains(2, "Text α + β = γ")
+  type_at("<BS>", 1, "Above")
+  mode("n", "<Esc>")
 
   run([[
     local math_display = require("typst.math")
