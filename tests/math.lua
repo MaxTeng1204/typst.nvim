@@ -148,6 +148,55 @@ local ok, failure = pcall(function()
   contains(4, source[4])
   assert(vim.deep_equal(rpc("nvim_buf_get_lines", 0, 0, -1, false), source))
   assert(run("return vim.wo.conceallevel == 0 and vim.wo.concealcursor == ''"))
+
+  run([[
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "$alpha$", "$gam$", "Notes" })
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    vim.g.typst_test_reveal = "line"
+    require("typst.math").attach(0)
+  ]])
+  contains(1, "α")
+  mode("i", "i")
+
+  run([[
+    local parser = vim.treesitter.get_parser(0, "typst")
+    local parse = parser.parse
+    local finish, blocking
+
+    parser.parse = function(self, range, callback)
+      if not callback then
+        blocking = true
+        return self:trees()
+      end
+      assert(not finish, "Started another parse while one was pending")
+      finish = function() callback(nil, parse(self, range)) end
+    end
+
+    local function insert(row, col, text)
+      vim.api.nvim_buf_set_text(0, row, col, row, col, { text })
+      vim.api.nvim_exec_autocmds("TextChangedI", { buffer = 0 })
+      vim.cmd("redraw!")
+      assert(not blocking, "Renderer requested a blocking parse")
+      assert(finish, "No callback parse requested")
+      assert(vim.fn.screenstring(1, 1) == "α", "Untouched formula lost its rendering")
+    end
+
+    insert(2, 0, "x")
+    insert(1, 4, "m")
+    insert(1, 5, "a")
+    finish()
+    finish = nil
+    vim.cmd("redraw")
+    assert(vim.fn.screenstring(2, 1) == "γ", "Completed parse did not render the latest formula")
+
+    insert(2, 1, "y")
+    require("typst.math").detach(0)
+    finish()
+    vim.cmd("redraw")
+    assert(vim.fn.screenstring(1, 1) == "$" and vim.fn.screenstring(2, 1) == "$",
+      "Late parse completion rendered detached math")
+    assert(vim.deep_equal(vim.api.nvim_buf_get_lines(0, 0, -1, false), { "$alpha$", "$gamma$", "xyNotes" }))
+  ]])
 end)
 vim.fn.jobstop(child)
 assert(ok, failure)

@@ -1,6 +1,5 @@
 local M = {}
 local api = vim.api
-local context = require("typst.context")
 local namespace = api.nvim_create_namespace("typst.nvim.math")
 local attached = {}
 local observed = setmetatable({}, { __mode = "k" })
@@ -84,18 +83,39 @@ local function on_win(_, win, buf, top, bottom)
       reveal_row = api.nvim_win_get_cursor(win)[1] - 1
     end
   end
+  local parser = state.parser
   local tick = api.nvim_buf_get_changedtick(buf)
-  if state.tick ~= tick then
-    -- Reuse Tree-sitter's incremental root before drawing any window at this tick.
-    state.root = context.root(buf)
-    state.tick = tick
+  local highlighter = vim.treesitter.highlighter.active[buf]
+  -- The native highlighter already drives this parser when it is active.
+  if not (highlighter and highlighter.tree == parser) and not parser:is_valid(true)
+    and not state.pending and state.attempted ~= tick
+  then
+    state.attempted = tick
+    state.pending = true
+    local deferred = false
+    parser:parse(false, function(err)
+      if attached[buf] ~= state then
+        return
+      end
+      state.pending = false
+      if deferred and not err then
+        redraw(buf)
+      end
+    end)
+    deferred = true
   end
-  if not state.root then
+  if parser:is_valid(true) then
+    state.edited = nil
+  end
+  -- Tree-sitter shifts the existing tree with buffer edits while a parse is pending.
+  local tree = parser:trees()[1]
+  if not tree then
     return false
   end
-  for _, node in query:iter_captures(state.root, buf, top, bottom) do
+  for _, node in query:iter_captures(tree:root(), buf, top, bottom) do
     local row = node:start()
-    if row ~= reveal_row then
+    local edited = state.edited and state.edited[row]
+    if row ~= reveal_row and not node:has_changes() and (not edited or select(4, node:range()) <= edited) then
       local text, line, col, end_col = display(node, buf)
       if text then
         api.nvim_buf_set_extmark(buf, namespace, line, col, {
@@ -136,11 +156,10 @@ function M.attach(buf)
   if not options.enabled or options.reveal == "source" then
     return
   end
-  local root = context.root(buf)
-  if not root then
+  local available, parser = pcall(vim.treesitter.get_parser, buf, "typst")
+  if not available or not parser then
     return
   end
-  local parser = vim.treesitter.get_parser(buf, "typst")
   if not query then
     local ok, parsed = pcall(vim.treesitter.query.parse, "typst", "(math) @math")
     if not ok then
@@ -153,18 +172,47 @@ function M.attach(buf)
   end
 
   local group = api.nvim_create_augroup("TypstInlineMath" .. buf, {})
-  local state = {
-    group = group, reveal = options.reveal, root = root, tick = api.nvim_buf_get_changedtick(buf), parser = parser,
-  }
+  local state = { group = group, reveal = options.reveal, parser = parser }
   attached[buf] = state
   if not observed[parser] then
     state.unsubscribe = parser:register_cbs({
+      on_bytes = function(_, _, row, col, _, old_rows, old_cols, _, new_rows, new_cols)
+        local current = attached[buf]
+        if not current or current.parser ~= parser then
+          return
+        end
+        local edited = current.edited or {}
+        if old_rows ~= 0 or new_rows ~= 0 then
+          local shifted = {}
+          local old_last = row + old_rows
+          for line, first in pairs(edited) do
+            if line <= row then
+              shifted[line] = first
+            elseif line > old_last then
+              shifted[line + new_rows - old_rows] = first
+            end
+          end
+          if new_rows > 0 then
+            local old_end = old_cols + (old_rows == 0 and col or 0)
+            local first = edited[old_last]
+            if new_cols > 0 or old_end > 0 or first then
+              shifted[row + new_rows] = first and math.min(new_cols, first) or 0
+            end
+          end
+          edited = shifted
+        end
+        edited[row] = math.min(edited[row] or col, col)
+        current.edited = edited
+      end,
       on_changedtree = function(changes)
         local current = attached[buf]
         if not current or current.parser ~= parser
           or (current.reveal == "buffer" and editing() and buf == api.nvim_get_current_buf())
         then
           return
+        end
+        for row in pairs(current.edited or {}) do
+          api.nvim__redraw({ buf = buf, range = { row, row + 1 }, flush = false })
         end
         for _, range in ipairs(changes) do
           api.nvim__redraw({ buf = buf, range = { range[1], range[4] + 1 }, flush = false })
