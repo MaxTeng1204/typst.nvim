@@ -165,6 +165,30 @@ high-frequency triggers. Preserve useful native syntax such as fractions with
   intended behavior. Keep the trigger list configurable. An unwanted expansion
   must be immediately undoable back to the original input.
 
+### Approved LaTeX Suite adaptation
+
+Implement the complete editing workflow of artisticat1/obsidian-latex-suite
+at `6d70c748` as native Typst and Neovim features. This is a specification for
+future work. The [feature and acceptance matrix](doc/latex-suite.md) is the
+implementation contract and traces features and default snippet families to
+the pinned upstream source.
+
+- Keep `default` and `lecture` behavior and existing snippet formats. Add
+  `suite` as an opt-in profile with the additional pack, editing actions and
+  display features. Selecting it opts into contextual buffer-local Tab where
+  free. Honor user maps, completion, other snippet engines and explicit
+  overrides, with native fallback outside recognized contexts.
+- Deliver literal, regex, visual, scoped and callback rules, placeholders,
+  safe file reload, and the complete native pack. Then deliver structural
+  math actions, conceal extensions, match highlighting and the inline
+  inspector. Add `:Typst suite enable|disable|toggle` and
+  `:Typst math toggle|box|select` with help and completion.
+- Use trusted Lua configuration and explicit JSON data files. Keep upstream
+  data inert and preserve the prohibition on project scripts and new
+  dependencies. Keep native slash, conservative parsing and responsive
+  typing. Verify the matrix on Neovim 0.11 and current stable with the parser,
+  and verify manual fallbacks without it.
+
 ### Optional inline math display
 
 Show readable Unicode symbols in Normal mode using native conceal or extmarks.
