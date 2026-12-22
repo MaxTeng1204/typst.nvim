@@ -12,7 +12,6 @@ M.variables = {
   ACCENT = [[%(hat|bar|tilde|dot|dot\.double|vec|underline|overline)]],
 }
 
-local word_char = vim.regex([[^\k$]])
 local option_fields = { A = "auto", r = "regex", v = "visual", w = "word", U = "skip_undo" }
 local visual_keys = { VISUAL = true, VISUAL_ORIGINAL = true }
 
@@ -291,7 +290,10 @@ local function is_boundary(char, delimiters)
   if delimiters and delimiters ~= "" then
     return delimiters:find(char, 1, true) ~= nil
   end
-  return word_char:match_str(char) == nil
+  if #char == 1 then
+    return char:match("^[%w_]$") == nil
+  end
+  return vim.fn.charclass(char) ~= 2
 end
 
 function M.match(rule, prefix, suffix, word_delimiters)
