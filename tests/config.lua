@@ -30,7 +30,7 @@ local suite = config.setup({ profile = "suite" })
 assert(suite.editing.enabled and not suite.editing.fraction and suite.editing.matrix)
 assert(suite.snippets.auto and suite.snippets.tab and suite.snippets.visual_keys)
 assert(vim.deep_equal(suite.snippets.packs, { "math", "greek", "calculus", "suite" }))
-assert(suite.math.enabled and suite.math.extended and suite.math.popup and not suite.preview.autostart)
+assert(suite.math.enabled and suite.math.extended and suite.math.popup == nil and not suite.preview.autostart)
 local replacement = function(text) return text .. "$0" end
 local opts = {
   profile = "suite",

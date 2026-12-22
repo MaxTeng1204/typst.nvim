@@ -63,8 +63,8 @@ previous settings. A named profile can override any module's options.
 Use :Typst profile paper to switch. The built-in lecture profile enables
 snippets.auto and math.enabled. The built-in suite profile adds the suite
 snippet pack, contextual buffer-local Tab, structural math editing (editing)
-and extended inline math display (extended, brackets, highlight, dollars and
-popup). Use snippets.engine = "luasnip" for LuaSnip. With math enabled,
+and extended inline math display (extended, brackets, highlight and dollars).
+Use snippets.engine = "luasnip" for LuaSnip. With math enabled,
 reveal = "line" reveals the cursor line during insertion, "cursor" reveals
 only the formula at the cursor, "buffer" reveals every line and "source"
 always shows Typst source. Set math.reveal_delay (ms) to reveal a Normal-mode
@@ -185,7 +185,6 @@ t.editing.run(action, [char])    Run a structural math editing action.
 t.editing.box()                  Box the current equation's inner content.
 t.editing.select()               Select the current equation's inner content.
 t.editing.enlarge()              Wrap enclosing delimiters in lr(...) if needed.
-t.math.jump_from_popup(col)      Jump cursor to source from popup display col.
 t.lsp.format()                   Format asynchronously.
 t.compile.pdf([buf], [callback]) Pass the PDF path to callback on success.
 t.compile.status([buf])          idle, compiling, success or error.

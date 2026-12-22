@@ -1,7 +1,6 @@
 local M = {}
 local api, uv = vim.api, vim.uv
 local namespace = api.nvim_create_namespace("typst.nvim.math")
-local popup_ns = api.nvim_create_namespace("typst.nvim.math.popup")
 local attached = {}
 local observed = setmetatable({}, { __mode = "k" })
 local hl_group_id
@@ -275,7 +274,7 @@ local function render_node(node, source, base, opts)
   end
 end
 
-local function display(node, buf, opts, with_spans)
+local function display(node, buf, opts)
   local row, start_col, end_row, end_col = node:range()
   local formula = node:named_child(0)
   if row ~= end_row or node:has_error() or not formula or formula:type() ~= "formula" then
@@ -286,9 +285,8 @@ local function display(node, buf, opts, with_spans)
     return
   end
 
-  local result, spans = {}, with_spans and {} or nil
+  local result = {}
   local edge = select(2, formula:start()) - start_col
-  local disp_pos = 0
   for child in formula:iter_children() do
     local _, from, _, to = child:range()
     from, to = from - start_col, to - start_col
@@ -296,23 +294,11 @@ local function display(node, buf, opts, with_spans)
     if not glyph then
       return
     end
-    local gap = source:sub(edge + 1, from)
-    if spans and #gap > 0 then
-      spans[#spans + 1] = { sa = edge, sb = from, da = disp_pos, db = disp_pos + #gap }
-    end
-    disp_pos = disp_pos + #gap
-    if spans then
-      spans[#spans + 1] = { sa = from, sb = to, da = disp_pos, db = disp_pos + #glyph }
-    end
-    disp_pos = disp_pos + #glyph
-    result[#result + 1] = gap .. glyph
+    result[#result + 1] = source:sub(edge + 1, from) .. glyph
     edge = to
   end
   local text = table.concat(result)
   if text ~= "" then
-    if with_spans then
-      return text, row, start_col, end_col, spans
-    end
     -- Overlay padding leaves adjacent markup at its original screen column.
     return text .. string.rep(" ", math.max(0, vim.fn.strdisplaywidth(source) - vim.fn.strdisplaywidth(text))),
       row, start_col, end_col
@@ -420,144 +406,6 @@ local function highlight_node(buf, node, opts, cur_row, cur_col)
   end
 end
 
-local function close_popup(state)
-  if state.popup_win and api.nvim_win_is_valid(state.popup_win) then
-    pcall(api.nvim_win_close, state.popup_win, true)
-  end
-  state.popup_win = nil
-  state.popup_map = nil
-end
-
-local function popup_suppressed()
-  local mode = api.nvim_get_mode().mode:sub(1, 1)
-  if mode == "v" or mode == "V" or mode == "\22" or mode == "s" or mode == "S" or mode == "\19" then
-    return true
-  end
-  local cmp, blink = package.loaded.cmp, package.loaded["blink.cmp"]
-  return vim.fn.pumvisible() ~= 0
-    or (cmp and cmp.visible and cmp.visible())
-    or (blink and blink.is_visible and blink.is_visible())
-end
-
-local ensure_parse
-
-local function update_popup(buf, state)
-  if not state.opts.popup then return end
-  if api.nvim_get_current_buf() ~= buf or popup_suppressed() then
-    return close_popup(state)
-  end
-  local win = api.nvim_get_current_win()
-  local win_w = api.nvim_win_get_width(win)
-  if win_w < 8 then return close_popup(state) end
-
-  ensure_parse(buf, state)
-  local cur = api.nvim_win_get_cursor(win)
-  local row, col = cur[1] - 1, cur[2]
-  local node = math_node_at(state.parser, row, col)
-  if not node then return close_popup(state) end
-  local sr, sc, er, ec = node:range()
-  if sr ~= er then return close_popup(state) end
-
-  local text, _, _, _, spans = display(node, buf, state.opts, true)
-  if not text then
-    local source = vim.treesitter.get_node_text(node, buf)
-    text = source:gsub("^%$%s*", ""):gsub("%s*%$$", "")
-    spans = { { sa = 1, sb = #source - 1, da = 0, db = #text } }
-  end
-
-  local rel = col - sc
-  local insert_at = #text
-  for _, sp in ipairs(spans) do
-    if rel <= sp.sa then
-      insert_at = sp.da
-      break
-    elseif rel < sp.sb then
-      insert_at = sp.da
-      break
-    end
-  end
-  local marker = state.opts.popup_cursor or ""
-  local shown = text:sub(1, insert_at) .. marker .. text:sub(insert_at + 1)
-  local max_w = math.max(4, win_w - 2)
-  if vim.fn.strdisplaywidth(shown) > max_w then
-    shown = vim.fn.strcharpart(shown, 0, max_w)
-  end
-  local width = math.max(1, vim.fn.strdisplaywidth(shown))
-
-  if not state.popup_buf or not api.nvim_buf_is_valid(state.popup_buf) then
-    state.popup_buf = api.nvim_create_buf(false, true)
-    vim.bo[state.popup_buf].bufhidden = "hide"
-    vim.bo[state.popup_buf].swapfile = false
-  end
-  api.nvim_buf_set_lines(state.popup_buf, 0, -1, false, { shown })
-  api.nvim_buf_clear_namespace(state.popup_buf, popup_ns, 0, -1)
-  if state.opts.popup_highlight and #marker > 0 and insert_at + #marker <= #shown then
-    api.nvim_buf_set_extmark(state.popup_buf, popup_ns, 0, insert_at, {
-      end_col = insert_at + #marker, hl_group = "TypstMathBracketMatch",
-    })
-  end
-
-  local win_row = vim.fn.winline() - 1
-  local win_h = api.nvim_win_get_height(win)
-  local above = state.opts.popup_above and win_row >= 1
-  local float_row = above and (win_row - 1) or math.min(win_h - 1, win_row + 1)
-  local float_col = math.max(0, math.min(sc, win_w - width))
-  local cfg = {
-    relative = "win", win = win, row = float_row, col = float_col,
-    width = width, height = 1, style = "minimal", focusable = false, zindex = 45,
-  }
-  if state.popup_win and api.nvim_win_is_valid(state.popup_win) then
-    api.nvim_win_set_config(state.popup_win, cfg)
-  else
-    state.popup_win = api.nvim_open_win(state.popup_buf, false, cfg)
-  end
-  state.popup_map = {
-    win = win, row = sr, base_col = sc, spans = spans,
-    marker_col = vim.fn.strdisplaywidth(text:sub(1, insert_at)),
-    marker_w = vim.fn.strdisplaywidth(marker),
-    text = text,
-  }
-end
-
-function M.jump_from_popup(col)
-  local buf = api.nvim_get_current_buf()
-  local state = attached[buf]
-  if not state or not state.opts.clickable or vim.o.mouse == "" or not state.popup_map then
-    return false
-  end
-  if type(col) ~= "number" or col < 0 then return false end
-  local map = state.popup_map
-  if not api.nvim_win_is_valid(map.win) then return false end
-  local target_disp = col
-  if map.marker_w > 0 and target_disp >= map.marker_col then
-    target_disp = math.max(map.marker_col, target_disp - map.marker_w)
-  end
-  -- Convert display column to byte offset in rendered text.
-  local byte_pos = 0
-  local width_acc = 0
-  for i = 0, vim.fn.strchars(map.text) - 1 do
-    local ch = vim.fn.strcharpart(map.text, i, 1)
-    local w = vim.fn.strdisplaywidth(ch)
-    if width_acc + w > target_disp then break end
-    width_acc = width_acc + w
-    byte_pos = byte_pos + #ch
-  end
-  local src_rel
-  for _, sp in ipairs(map.spans) do
-    if byte_pos <= sp.db then
-      src_rel = sp.sa
-      break
-    end
-    src_rel = sp.sb
-  end
-  if not src_rel then return false end
-  local line = api.nvim_buf_get_lines(buf, map.row, map.row + 1, false)[1] or ""
-  local dst = math.max(0, math.min(#line, map.base_col + src_rel))
-  api.nvim_win_set_cursor(map.win, { map.row + 1, dst })
-  update_popup(buf, state)
-  return true
-end
-
 local function cancel_dwell(state)
   if state.dwell_timer then
     state.dwell_timer:stop()
@@ -595,7 +443,7 @@ local function schedule_dwell(buf, state)
   end))
 end
 
-ensure_parse = function(buf, state)
+local function ensure_parse(buf, state)
   local parser = state.parser
   local tick = api.nvim_buf_get_changedtick(buf)
   local highlighter = vim.treesitter.highlighter.active[buf]
@@ -613,11 +461,6 @@ ensure_parse = function(buf, state)
       state.pending = false
       if deferred and not err then
         redraw(buf)
-        if state.opts.popup then
-          vim.schedule(function()
-            if attached[buf] == state then update_popup(buf, state) end
-          end)
-        end
       end
     end)
     deferred = true
@@ -688,10 +531,6 @@ function M.detach(buf)
   if state then
     attached[buf] = nil
     cancel_dwell(state)
-    close_popup(state)
-    if state.popup_buf and api.nvim_buf_is_valid(state.popup_buf) then
-      pcall(api.nvim_buf_delete, state.popup_buf, { force = true })
-    end
     if state.unsubscribe then
       state.unsubscribe()
     end
@@ -709,7 +548,7 @@ function M.attach(buf)
     return
   end
   local options = require("typst.config").get(buf).math
-  local has_extras = options.brackets or options.highlight or options.dollars or options.popup
+  local has_extras = options.brackets or options.highlight or options.dollars
   if not options.enabled or (options.reveal == "source" and not has_extras) then
     return
   end
@@ -784,11 +623,6 @@ function M.attach(buf)
         for _, range in ipairs(changes) do
           api.nvim__redraw({ buf = buf, range = { range[1], range[4] + 1 }, flush = false })
         end
-        if current.opts.popup then
-          vim.schedule(function()
-            if attached[buf] == current then update_popup(buf, current) end
-          end)
-        end
       end,
     })
     -- Neovim 0.11 keeps the callback for the parser's lifetime.
@@ -799,44 +633,31 @@ function M.attach(buf)
 
   local delay = options.reveal_delay or 0
   local events = { "ModeChanged", "CursorMovedI", "WinEnter", "WinLeave" }
-  if delay > 0 or options.highlight or options.dollars or options.popup then
+  if delay > 0 or options.highlight or options.dollars then
     events[#events + 1] = "CursorMoved"
   end
   if delay > 0 then
     events[#events + 1] = "FocusLost"
-  end
-  if options.popup then
-    events[#events + 1] = "BufLeave"
-    events[#events + 1] = "WinResized"
-    events[#events + 1] = "TextChanged"
-    events[#events + 1] = "TextChangedI"
   end
 
   api.nvim_create_autocmd(events, {
     group = group,
     buffer = buf,
     callback = function(event)
-      if event.event == "WinLeave" or event.event == "FocusLost" or event.event == "BufLeave" then
+      if event.event == "WinLeave" or event.event == "FocusLost" then
         cancel_dwell(state)
         state.dwell_node = nil
-        close_popup(state)
         state.insert_row = nil
         redraw(buf)
         return
       end
       if event.event == "CursorMoved" then
         if delay > 0 then schedule_dwell(buf, state) end
-        if options.popup then update_popup(buf, state) end
         if options.highlight or options.dollars then redraw(buf) end
-        return
-      end
-      if event.event == "TextChanged" or event.event == "TextChangedI" or event.event == "WinResized" then
-        if options.popup then update_popup(buf, state) end
         return
       end
       if event.event == "CursorMovedI" then
         local cur = api.nvim_win_get_cursor(0)
-        if options.popup then update_popup(buf, state) end
         if state.reveal == "cursor" or options.highlight or options.dollars then
           state.insert_row = cur[1]
           redraw(buf)
@@ -853,7 +674,6 @@ function M.attach(buf)
       cancel_dwell(state)
       state.dwell_node = nil
       state.insert_row = nil
-      if options.popup then update_popup(buf, state) end
       redraw(buf)
     end,
   })

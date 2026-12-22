@@ -49,7 +49,6 @@ local function setup_math(opts, lines, cursor)
     local full = vim.tbl_deep_extend("force", {
       enabled = true, reveal = "line", reveal_delay = 0, symbols = {},
       extended = false, brackets = false, highlight = false, dollars = false,
-      popup = false, popup_above = true, popup_cursor = "▶", popup_highlight = true, clickable = false,
     }, opts)
     package.loaded["typst.config"] = { get = function() return { math = full } end }
     m.attach(0)
@@ -255,59 +254,17 @@ local ok, failure = xpcall(function()
   run("require('typst.math').detach(0)")
   assert(screen_hl(2, 1) == ref.normal, "detach left TypstMathDollar")
 
-  -- V4: inline-equation inspector floating window.
-  local v4_lines = { "Title", "Line 2", "Before $ alpha + beta $ after", "Footer" }
-  setup_math({ extended = true, popup = true, popup_above = true, popup_cursor = "▶", popup_highlight = true, clickable = true },
-    v4_lines, { 1, 0 })
-  assert(#floats() == 0, "popup opened outside math")
-
-  -- Move inside inline equation -> popup opens above with cursor indicator and rendered glyphs.
-  run([[
-    vim.api.nvim_win_set_cursor(0, { 3, 10 })
-    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
-  ]])
-  local opened = floats()
-  assert(#opened == 1, "expected 1 popup float, got " .. #opened)
-  assert(not opened[1].focusable, "popup should not be focusable")
-  local popup_text = table.concat(opened[1].lines, "\n")
-  assert(popup_text:find("α", 1, true) and popup_text:find("β", 1, true) and popup_text:find("▶", 1, true),
-    "unexpected popup content: " .. popup_text)
-  assert(opened[1].row < 2, "expected popup above row 3 (0-based 2), got row=" .. tostring(opened[1].row))
-
-  -- Clickable jump maps display column back to source column without mutating buffer.
-  local jumped = run([[
-    vim.o.mouse = "a"
-    local m = require("typst.math")
-    return m.jump_from_popup(5)
-  ]])
-  assert(jumped, "jump_from_popup declined")
-  local cursor_after = rpc("nvim_win_get_cursor", 0)
-  assert(cursor_after[1] == 3 and cursor_after[2] > 10, "cursor did not jump forward: " .. vim.inspect(cursor_after))
-  assert(vim.deep_equal(rpc("nvim_buf_get_lines", 0, 0, -1, false), v4_lines), "V4 mutated buffer")
-
-  -- Visual mode suppresses popup.
-  rpc("nvim_input", "v")
-  assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == "v" end))
-  assert(#floats() == 0, "popup stayed open in Visual mode")
+  -- Moving cursor over inline math must never open a floating window over neighboring lines.
+  setup_math({ extended = true, brackets = true, highlight = true, dollars = true },
+    { "Title", "Line 2", "Before $ alpha + beta $ after", "Footer" }, { 3, 10 })
+  run("vim.api.nvim_exec_autocmds('CursorMoved', { buffer = 0 })")
+  assert(#floats() == 0, "unexpected floating window over inline math")
+  rpc("nvim_input", "i")
+  assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == "i" end))
+  assert(#floats() == 0, "unexpected floating window in Insert mode")
   rpc("nvim_input", "<Esc>")
   assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == "n" end))
-
-  -- Moving outside equation closes popup.
-  run([[
-    vim.api.nvim_win_set_cursor(0, { 4, 0 })
-    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
-  ]])
-  assert(#floats() == 0, "popup stayed open outside math")
-
-  -- popup_above = false positions below the equation line.
-  setup_math({ extended = true, popup = true, popup_above = false }, v4_lines, { 3, 10 })
-  run("vim.api.nvim_exec_autocmds('CursorMoved', { buffer = 0 })")
-  local below = floats()
-  assert(#below == 1 and below[1].row > 2, "expected popup below row 3, got " .. vim.inspect(below))
-
-  -- Detach closes popup cleanly.
   run("require('typst.math').detach(0)")
-  assert(#floats() == 0, "detach left popup open")
 end, debug.traceback)
 
 vim.fn.jobstop(child)

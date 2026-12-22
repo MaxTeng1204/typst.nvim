@@ -17,7 +17,6 @@ local defaults = {
   math = {
     enabled = false, reveal = "line", reveal_delay = 0, symbols = {},
     extended = false, brackets = false, highlight = false, dollars = false,
-    popup = false, popup_above = true, popup_cursor = "▶", popup_highlight = true, clickable = false,
   },
   preview = { enabled = true, backend = "browser", update = "on_type", delay = 500, autostart = false },
   mappings = { enabled = true, prefix = "<localleader>t" },
@@ -36,7 +35,7 @@ local builtins = {
   suite = {
     snippets = { auto = true, tab = true, visual_keys = true, packs = { "math", "greek", "calculus", "suite" } },
     editing = { enabled = true },
-    math = { enabled = true, extended = true, brackets = true, highlight = true, dollars = true, popup = true },
+    math = { enabled = true, extended = true, brackets = true, highlight = true, dollars = true },
   },
 }
 
@@ -104,7 +103,7 @@ local maps = {
 }
 
 local allow_empty = {
-  ["snippets.word_delimiters"] = true, ["editing.fraction_breaks"] = true, ["math.popup_cursor"] = true,
+  ["snippets.word_delimiters"] = true, ["editing.fraction_breaks"] = true,
 }
 
 local function validate_sections(sections, path)

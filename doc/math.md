@@ -15,7 +15,7 @@ and omit them when the Typst parser recognizes the cursor as being inside math.
   buffer-local `<Tab>`/`<S-Tab>` (`snippets.tab = true`), visual wrapper keys
   (`snippets.visual_keys = true`), structural math editing (`editing.enabled = true`),
   and extended inline math display (`extended`, `brackets`, `highlight`,
-  `dollars`, `popup`).
+  `dollars`).
 
 Use `:Typst profile lecture` or `:Typst profile suite` to switch at runtime,
 `:Typst snippets toggle` to toggle automatic expansion for the current buffer,
@@ -341,8 +341,6 @@ and compilation.
 - `math.brackets`, `math.highlight`, and `math.dollars` enable depth-based
   bracket colors (`TypstMathBracket1`–`4`), enclosing pair emphasis
   (`TypstMathBracketMatch`), and matching `$` highlights (`TypstMathDollar`).
-- `math.popup = true` shows a non-focusable inline-equation inspector float
-  (`popup_above`, `popup_cursor`, `popup_highlight`, `clickable`).
 - Set `math.enabled = false` to let another renderer such as Markview own math
   display.
 
