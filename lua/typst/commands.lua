@@ -3,6 +3,41 @@ local typst = require("typst")
 local M = {}
 local installed = {}
 
+local function feature(enabled)
+  return enabled and "enabled" or "disabled"
+end
+
+local function suite_status()
+  local opts = typst.config.get()
+  local message = {
+    "Typst Suite " .. feature(typst.config.suite_enabled()),
+    "structural editing " .. feature(opts.editing.enabled),
+    "automatic snippets " .. feature(opts.snippets.enabled and opts.snippets.auto),
+    "contextual Tab " .. feature(opts.mappings.enabled and opts.snippets.tab),
+    "math display " .. feature(opts.math.enabled),
+  }
+  local ok, parser = pcall(vim.treesitter.language.add, "typst")
+  if not ok or not parser then message[#message + 1] = "Typst parser unavailable" end
+  local lines = { table.concat(message, ", ") }
+  local keys = require("typst.snippet_keys")
+  for _, mapping in ipairs(keys.status(0).skipped) do
+    lines[#lines + 1] = ("%s (%s) skipped: %s"):format(mapping.key, mapping.mode, mapping.reason)
+  end
+  vim.notify(table.concat(lines, "\n"))
+end
+
+local function suite(action)
+  if action == "status" then return suite_status() end
+  local enabled
+  if action ~= "toggle" then enabled = action == "enable" end
+  vim.notify("Typst Suite " .. feature(typst.toggle_suite(enabled)))
+end
+
+local function math_action(action)
+  if action == "toggle" then return vim.notify("Typst math display " .. feature(typst.toggle_math())) end
+  return typst.editing[action]()
+end
+
 local commands = {
   profile = { run = function(name)
     if name then typst.profile(name) else vim.notify("Typst profile: " .. typst.profile()) end
@@ -12,7 +47,9 @@ local commands = {
   format = { "lsp", "format" },
   pin = { "project", "pin", "file" },
   unpin = { "project", "unpin" },
-  snippets = { "snippets", "pick", { "pick", "toggle" } },
+  snippets = { "snippets", "pick", { "pick", "toggle", "expand", "reload", "edit" } },
+  suite = { "editing", "status", { "enable", "disable", "toggle", "status" }, action = suite },
+  math = { "math", "toggle", { "toggle", "box", "select" }, action = math_action },
   citations = { "citations", "pick", { "pick", "info", "open" } },
   outline = { "navigation", "outline", { "file", "heading", "label", "equation", "table", "figure" } },
   reference = { "navigation", "outline" },
@@ -29,11 +66,8 @@ local function run(name, arg)
   if not spec then return vim.notify("Use :Typst followed by a subcommand. Press Tab for choices.") end
   if spec.run then return spec.run(arg) end
   local module, action, choices = unpack(spec)
-  if not typst.config.get()[module].enabled then
+  if not spec.action and not typst.config.get()[module].enabled then
     return vim.notify("Typst " .. module .. " is disabled", vim.log.levels.WARN)
-  end
-  if name == "snippets" and arg == "toggle" then
-    return vim.notify("Automatic snippets " .. (typst.toggle() and "enabled" or "disabled"))
   end
   if name == "reference" then return typst.navigation.outline("reference", arg) end
   if type(choices) == "table" and arg then
@@ -46,6 +80,12 @@ local function run(name, arg)
     arg = arg:gsub("\\ ", " ")
   elseif not choices and arg and name ~= "template" and name ~= "package" then
     error("Unexpected argument: " .. arg, 0)
+  end
+  if spec.action then return spec.action(action) end
+  if name == "snippets" then
+    if action == "toggle" then return vim.notify("Automatic snippets " .. feature(typst.toggle())) end
+    if action == "edit" then return require("typst.snippet_files").edit() end
+    return typst.snippets[action]()
   end
   return typst[module][action](arg)
 end

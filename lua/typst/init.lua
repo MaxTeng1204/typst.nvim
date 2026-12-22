@@ -1,7 +1,7 @@
 local api = vim.api
 local config = require("typst.config")
 local exports = {
-  config = true, snippets = true, math = true, context = true, lsp = true,
+  config = true, snippets = true, math = true, context = true, editing = true, lsp = true,
   project = true, compile = true, preview = true, statusline = true, citations = true,
   commands = true, navigation = true, integrations = true, picker = true,
 }
@@ -18,17 +18,36 @@ local attached = {}
 local group = api.nvim_create_augroup("TypstBuffers", {})
 local modules = { "lsp", "citations", "snippets", "math", "statusline" }
 
+local function editing_keys(buf, opts)
+  if opts.editing and opts.editing.enabled and not opts.snippets.enabled then
+    require("typst.snippet_keys").attach(buf, {}, opts.snippets)
+  end
+end
+
+local function detach_editing_keys(buf, opts)
+  if opts.editing and opts.editing.enabled and not opts.snippets.enabled then
+    require("typst.snippet_keys").detach(buf)
+  end
+end
+
 local function refresh(buf)
   local opts = config.get(buf)
   local previous = attached[buf] or {}
   attached[buf] = opts
+  local keys_changed = not vim.deep_equal(previous.editing, opts.editing)
+    or not vim.deep_equal(previous.mappings, opts.mappings)
+  local snippets_changed = not vim.deep_equal(previous.snippets, opts.snippets)
+  if keys_changed or snippets_changed then detach_editing_keys(buf, previous) end
   for _, name in ipairs(modules) do
     local old, new = previous[name], opts[name]
     if not vim.deep_equal(old, new) or (name == "statusline" and previous.profile ~= opts.profile) then
       if old and old.enabled then M[name].detach(buf) end
       if new.enabled then M[name].attach(buf) end
+    elseif name == "snippets" and new.enabled and keys_changed then
+      M.snippets.refresh_keys(buf)
     end
   end
+  if keys_changed or snippets_changed then editing_keys(buf, opts) end
   M.commands.attach(buf, opts)
   if previous.preview and not vim.deep_equal(previous.preview, opts.preview) then
     M.preview.stop(buf)
@@ -51,6 +70,7 @@ function M.detach(buf)
   for _, name in ipairs(modules) do
     if opts[name].enabled then M[name].detach(buf) end
   end
+  detach_editing_keys(buf, opts)
   M.commands.detach(buf)
 end
 
@@ -104,6 +124,20 @@ function M.toggle()
   config.toggle(buf)
   refresh(buf)
   return config.get(buf).snippets.auto
+end
+
+function M.toggle_suite(enabled)
+  local buf = api.nvim_get_current_buf()
+  local active = config.suite(buf, enabled)
+  refresh(buf)
+  return active
+end
+
+function M.toggle_math()
+  local buf = api.nvim_get_current_buf()
+  local active = config.toggle_math(buf)
+  refresh(buf)
+  return active
 end
 
 return M
