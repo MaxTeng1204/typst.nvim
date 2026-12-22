@@ -34,7 +34,40 @@ bytes after a failed build. With Tinymist, they verify citation lookup, LSP
 reuse, unsaved chapter preview and pin changes through a test viewer. With
 the CLI, they initialize a local template. No online package is needed.
 
+## Suite editing
+
+Run the isolated input checks from the checkout with Neovim 0.11 and current
+stable. Include the parser for automatic editing and screen checks. Omit the
+site runtime path and use fresh Neovim data to check manual fallback.
+
+```sh
+test_data="$(mktemp -d)"
+XDG_DATA_HOME="$test_data" NVIM_LOG_FILE=/dev/null nvim --clean --headless \
+  --cmd 'set rtp+=~/.local/share/nvim/site' -l tests/suite.lua
+```
+
+For a hands-on check, launch a new, unsaved note from this checkout.
+
+```sh
+nvim --clean --cmd 'set rtp^=. rtp+=~/.local/share/nvim/site' "$(mktemp -d)/notes.typ"
+```
+
+1. Run `:Typst profile suite`. In Insert mode, type `mk`, pause, then type
+   `@a` into the selected placeholder. Try `dm` on a blank line and type
+   `@b` into its display equation. Try `@a` in prose to check that it stays literal.
+2. Inside separate equations, type `x/y`, `//`, `par` followed by Tab,
+   `dint`, and `iden4`. Check that slash stays native, placeholders can be
+   filled and traversed with Tab, and the identity matrix has four rows.
+3. On another line, enter `$ alpha + beta = gamma $`. Type quickly above
+   and below it, including a newline, and check that the symbols stay steady.
+   Move the Insert cursor onto the formula to reveal its source. Select
+   `α` in the source of a math expression and press `S` to wrap it in `sqrt`.
+4. Undo a recent expansion and check the original trigger. Run
+   `:Typst suite disable` and check that Suite typing and contextual keys
+   stop. Re-enable them with `:Typst suite enable`.
+
 ## Picker and renderer integrations
+
 
 Use the relevant flags and installed plugin paths. Telescope needs Plenary
 and fzf-lua needs fzf and access to a local Neovim socket. Each picker test

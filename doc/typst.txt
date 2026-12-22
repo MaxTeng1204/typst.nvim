@@ -61,9 +61,14 @@ previous settings. A named profile can override any module's options.
     })
 <
 Use :Typst profile paper to switch. The built-in lecture profile enables
-snippets.auto and math.enabled. Use snippets.engine = "luasnip" for LuaSnip.
-With math enabled, reveal = "line" reveals the cursor line during insertion,
-"buffer" reveals every line and "source" always shows Typst source.
+snippets.auto and math.enabled. The built-in suite profile adds the suite
+snippet pack, contextual buffer-local Tab, structural math editing (editing)
+and extended inline math display (extended, brackets, highlight, dollars and
+popup). Use snippets.engine = "luasnip" for LuaSnip. With math enabled,
+reveal = "line" reveals the cursor line during insertion, "cursor" reveals
+only the formula at the cursor, "buffer" reveals every line and "source"
+always shows Typst source. Set math.reveal_delay (ms) to reveal a Normal-mode
+formula after dwelling on it.
 
 The "auto" and "native" pickers use |vim.ui.select()|, including any UI you
 installed. Explicit choices are "snacks", "telescope" and "fzf-lua". An
@@ -76,8 +81,15 @@ Use <Tab> to complete subcommands in a Typst buffer.
 
 :Typst profile [name]      Report or switch the session profile.
 :Typst snippets [pick]     Insert a snippet from an enabled pack.
+:Typst snippets expand     Expand a matching manual snippet at the cursor.
 :Typst snippets toggle     Toggle automatic snippets for this buffer until
                            setup runs again or the buffer is wiped.
+:Typst snippets reload     Reload configured JSON snippet and variable files.
+:Typst snippets edit       Open a configured snippet or variable file.
+:Typst suite [action]      Control the Suite editing group for this buffer:
+                           status (default), enable, disable or toggle.
+:Typst math [action]       Toggle inline math display (default), or box /
+                           select the inner content of the current equation.
 :Typst compile             Build a PDF asynchronously with Tinymist or the
                            Typst CLI. The CLI uses saved files.
 :Typst format              Request formatting from an attached Tinymist.
@@ -153,6 +165,8 @@ t.config.get([buf])              Read effective settings. Treat as read-only.
 t.config.names()                 List available profiles.
 t.profile([name])                Get the current profile or switch profiles.
 t.toggle()                       Toggle automatic snippets and return the flag.
+t.toggle_suite([enabled])        Enable, disable or toggle Suite for this buffer.
+t.toggle_math()                  Toggle inline math display for this buffer.
 t.project.get_root([buf])        Get the absolute project directory.
 t.project.options([buf])         Read project settings with resolved paths.
 t.project.entry(buf, callback)   Resolve asynchronously. Cancellation or failure
@@ -162,6 +176,16 @@ t.project.unpin()                Clear the selection.
 t.context.in_math()              Test whether the cursor is in recognized math.
 t.snippets.pick()                Pick a snippet.
 t.snippets.register(def)         Register or replace a pack and trigger pair.
+t.snippets.expand([key])         Expand a matching snippet; returns handled flag.
+t.snippets.visual(key, sel)      Wrap a visual selection; returns handled flag.
+t.snippets.jump(direction)       Jump snippet stops (1 or -1); returns flag.
+t.snippets.insert(spec)          Insert a Suite snippet at an optional range.
+t.snippets.reload([buf])         Reload configured JSON snippet files.
+t.editing.run(action, [char])    Run a structural math editing action.
+t.editing.box()                  Box the current equation's inner content.
+t.editing.select()               Select the current equation's inner content.
+t.editing.enlarge()              Wrap enclosing delimiters in lr(...) if needed.
+t.math.jump_from_popup(col)      Jump cursor to source from popup display col.
 t.lsp.format()                   Format asynchronously.
 t.compile.pdf([buf], [callback]) Pass the PDF path to callback on success.
 t.compile.status([buf])          idle, compiling, success or error.
