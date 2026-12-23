@@ -250,19 +250,53 @@ local function read_pages(job, path, sequence_number)
   end
 end
 
+local function output_path(entry, root, output)
+  if not paths.inside(entry, root) then
+    return nil, "The Typst entry is outside the project root."
+  end
+  if not output then
+    return entry:gsub("%.typ$", "") .. ".pdf"
+  end
+  local relative = entry:sub(#root:gsub("/$", "") + 2)
+  return vim.fs.joinpath(output, relative:gsub("%.typ$", "") .. ".pdf")
+end
+
+local function prune(job)
+  if not job or job.cancel or jobs[job.path] ~= job then
+    return
+  end
+  for _, associated in pairs(buffers) do
+    if job == associated then
+      return
+    end
+  end
+  jobs[job.path] = nil
+end
+
 function M._pdf(buf, entry, opts, callback)
   local project = require("typst.project")
-  local root = opts.root or project.get_root(buf) or vim.fs.dirname(entry)
+  entry = vim.fs.normalize(entry, { expand_env = false })
+  local root = vim.fs.normalize(opts.root or project.get_root(buf) or vim.fs.dirname(entry), { expand_env = false })
   local options = project.options(buf) or {}
-  local dir = (options.project or {}).output or vim.fs.dirname(entry)
-  local path = vim.fs.joinpath(dir, vim.fs.basename(entry):gsub("%.typ$", "") .. ".pdf")
+  local output = (options.project or {}).output
+  output = output and vim.fs.normalize(output, { expand_env = false })
+  local path, path_error = output_path(entry, root, output)
+  if not path then
+    if not opts.quiet then notify(path_error) end
+    event("TypstCompileFinished", { buf = buf, entry = entry, success = false, error = path_error })
+    callback(nil, path_error)
+    return
+  end
+  local dir = vim.fs.dirname(path)
   local job = jobs[path]
   local config = require("typst.config").get(buf).compile
   if not job then
-    job = { namespace = api.nvim_create_namespace("typst.compile:" .. path) }
+    job = { path = path, namespace = api.nvim_create_namespace("typst.compile:" .. path) }
     jobs[path] = job
   end
+  local previous = buffers[buf]
   buffers[buf] = job
+  if previous ~= job then prune(previous) end
   if job.sequence and opts.sequence < job.sequence then
     return
   end
@@ -313,6 +347,7 @@ function M._pdf(buf, entry, opts, callback)
       read_pages(job, path, sequence_number)
     end
     publish(job)
+    prune(job)
     if err and not opts.quiet then
       local summary = err:match("^([^\n]*\n[^\n]*\n[^\n]*\n[^\n]*)\n.")
       notify(summary and summary .. "\n… See diagnostics for details." or err)
@@ -333,6 +368,7 @@ function M._pdf(buf, entry, opts, callback)
       stop()
     end
     cleanup()
+    prune(job)
   end
 
   job.cancel = cancel
@@ -342,9 +378,17 @@ function M._pdf(buf, entry, opts, callback)
   elseif config and config.enabled == false then
     finish("Typst compilation is disabled.")
     return cancel
-  elseif not M._inside(entry, root) then
-    finish("The Typst entry is outside the project root.")
-    return cancel
+  end
+
+  -- A derived subdirectory must point to its own location inside the output tree.
+  local parent = dir
+  while output and parent and parent ~= output and paths.inside(parent, output) do
+    local info = uv.fs_lstat(parent)
+    if info and info.type == "link" then
+      finish("The Typst output subdirectory is a symbolic link: " .. parent)
+      return cancel
+    end
+    parent = vim.fs.dirname(parent)
   end
 
   local modified = false
@@ -502,8 +546,10 @@ end
 
 api.nvim_create_autocmd("BufWipeout", {
   callback = function(args)
+    local job = buffers[args.buf]
     buffers[args.buf] = nil
     pending[args.buf] = nil
+    prune(job)
   end,
 })
 

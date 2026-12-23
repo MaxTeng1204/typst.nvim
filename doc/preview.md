@@ -3,7 +3,9 @@
 Use `:Typst compile` to compile the resolved project entry as a PDF. You can run
 it from an included chapter. The PDF uses the entry’s name and is written beside
 the entry or into the directory set by `[project].output` in
-`.typst.nvim.toml`. A successful compilation replaces the previous PDF in one
+`.typst.nvim.toml`. A shared output directory preserves the entry's relative
+directory. For example, `papers/main.typ` builds to `build/papers/main.pdf`
+when output is `build`. A successful compilation replaces the previous PDF in one
 rename. Compilation errors keep the last successful file available.
 
 Tinymist is preferred. The plugin recognizes Tinymist on PATH or in Mason’s
