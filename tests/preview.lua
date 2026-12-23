@@ -12,21 +12,30 @@ local root = vim.fn.getcwd()
 local path = vim.fs.joinpath(root, "preview-test.typ")
 local buf = api.nvim_create_buf(false, false)
 local chapter = api.nvim_create_buf(false, false)
+local other = api.nvim_create_buf(false, false)
+local chapter_path = vim.fs.joinpath(root, "preview-chapter[1]-test.typ")
+local other_path = vim.fs.joinpath(root, "preview-chapter1-test.typ")
 local opts = { enabled = true, backend = "preview_test", update = "manual", delay = 15 }
 local logs = {}
 local preview
 
 local ok, failure = pcall(function()
   api.nvim_buf_set_name(buf, path)
-  api.nvim_buf_set_name(chapter, vim.fs.joinpath(root, "preview-chapter-test.typ"))
+  api.nvim_buf_set_name(chapter, chapter_path)
+  api.nvim_buf_set_name(other, other_path)
   api.nvim_set_current_buf(buf)
   local changed
+  local chapter_entry = path
   local resolutions = {}
   package.loaded["typst.project"] = {
-    entry = function(_, callback) callback(path) end,
+    entry = function(owner, callback) callback(owner == other and other_path or owner == chapter and chapter_entry or path) end,
     _entry = function(owner, callback, interactive)
-      assert(owner == buf and not interactive)
-      table.insert(resolutions, callback)
+      assert(not interactive)
+      if owner == buf then
+        table.insert(resolutions, callback)
+      else
+        callback(owner == other and other_path or chapter_entry)
+      end
     end,
     _on_change = function(callback) changed = callback end,
     get_root = function() return root end,
@@ -109,10 +118,19 @@ local ok, failure = pcall(function()
   assert(vim.wait(1000, function() return opens == 3 end))
   api.nvim_exec_autocmds("TextChanged", { buffer = buf })
   assert(compile_count == 6)
-  api.nvim_exec_autocmds("BufWritePost", { buffer = buf })
+  api.nvim_set_current_buf(other)
+  api.nvim_exec_autocmds("BufWritePost", { buffer = other })
+  preview.refresh()
+  preview.stop()
+  assert(compile_count == 6 and preview.status() == "stopped" and preview.status(buf) == "preview_test")
+  api.nvim_set_current_buf(chapter)
+  assert(preview.status() == "preview_test")
+  api.nvim_exec_autocmds("BufWritePost", { buffer = chapter })
   assert(vim.wait(1000, function() return updates == 3 end))
   assert(compile_count == 7)
   preview.stop()
+  assert(preview.status(buf) == "stopped")
+  api.nvim_set_current_buf(buf)
 
   local connection = { encoding = "utf-8" }
   local handlers
@@ -158,10 +176,14 @@ local ok, failure = pcall(function()
   assert(not handlers.show_document(request))
   request.uri = "https://example.org/main.typ"
   assert(not handlers.show_document(request))
+  request.uri = vim.uri_from_fname(chapter_path)
+  assert(handlers.show_document(request))
+  assert(api.nvim_get_current_buf() == chapter)
   request.uri = vim.uri_from_fname(path)
   preview.stop()
   assert(not handlers.show_document(request))
   assert(logs.browser_stop and preview.status() == "stopped")
+  api.nvim_set_current_buf(buf)
 
   local pinned = vim.fs.joinpath(root, "preview-pinned-test.typ")
   local compilations, displayed = {}, {}
@@ -180,6 +202,7 @@ local ok, failure = pcall(function()
   assert(not initial.cancelled)
   initial.finish(path .. ".pdf")
   assert(#displayed == 0)
+  chapter_entry = pinned
   resolutions[1](pinned)
   assert(compilations[2].entry == pinned and api.nvim_get_current_buf() == chapter)
   compilations[2].finish(pinned .. ".pdf")
@@ -187,6 +210,7 @@ local ok, failure = pcall(function()
 
   changed(chapter)
   changed(nil)
+  chapter_entry = path
   resolutions[3](path)
   resolutions[2](pinned)
   assert(#compilations == 3 and compilations[3].entry == path)
@@ -227,6 +251,20 @@ local ok, failure = pcall(function()
   resolutions[8](path)
   compilations[6].finish(path .. ".pdf")
   assert(#compilations == 6 and #displayed == 3)
+
+  preview.start("retarget_test")
+  compilations[7].finish(path .. ".pdf")
+  api.nvim_set_current_buf(other)
+  preview.start("retarget_test")
+  assert(compilations[8].entry == other_path)
+  compilations[8].finish(nil)
+  assert(preview.status() == "stopped" and preview.status(buf) == "retarget_test")
+  preview.start("retarget_test")
+  assert(compilations[9].entry == other_path)
+  compilations[9].finish(other_path .. ".pdf")
+  assert(preview.status() == "retarget_test" and preview.status(buf) == "retarget_test")
+  preview.stop()
+  preview.stop(buf)
 end)
 
 if preview then
@@ -237,6 +275,7 @@ if api.nvim_buf_is_valid(initial_buf) then
 end
 api.nvim_buf_delete(buf, { force = true })
 api.nvim_buf_delete(chapter, { force = true })
+api.nvim_buf_delete(other, { force = true })
 package.loaded["typst.preview"] = original_preview
 package.loaded["typst.project"] = original_project
 package.loaded["typst.config"] = original_config

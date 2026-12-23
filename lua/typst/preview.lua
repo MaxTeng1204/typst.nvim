@@ -3,10 +3,12 @@ local api = vim.api
 local compile = require("typst.compile")
 local project = require("typst.project")
 local config = require("typst.config")
+local paths = require("typst.paths")
 local backends = {}
 local sessions = {}
 local pending = {}
 local associated = {}
+local resolving = {}
 local group
 
 local function buffer(buf)
@@ -72,12 +74,7 @@ local function stop(session, reason)
     api.nvim_del_augroup_by_id(group)
     group = nil
     associated = {}
-  else
-    for buf, match in pairs(associated) do
-      if match == session then
-        associated[buf] = nil
-      end
-    end
+    resolving = {}
   end
   if reason then
     notify(reason, vim.log.levels.ERROR)
@@ -85,31 +82,37 @@ local function stop(session, reason)
   emit("Stopped", session)
 end
 
-local function lookup(buf)
-  if associated[buf] then
-    return associated[buf]
-  end
-  if not next(sessions) then
-    return
-  end
-  local path = api.nvim_buf_get_name(buf)
-  local exact = sessions[path]
-  if exact then
-    associated[buf] = exact
-    return exact
-  end
-  local root = project.get_root(buf)
-  local candidate
+local function owned(buf)
   for _, session in pairs(sessions) do
-    if root == session.root and compile._inside(path, root) then
-      if candidate then
-        return
-      end
-      candidate = session
+    if session.buf == buf then
+      return session
     end
   end
-  associated[buf] = candidate
-  return candidate
+end
+
+local function lookup(buf, callback, event)
+  local entry = associated[buf]
+  if entry ~= nil or not next(sessions) then
+    if callback then callback(sessions[entry]) end
+    return
+  end
+  local previous = resolving[buf]
+  local request = previous or { events = {} }
+  if callback then
+    local index = event and request.events[event] or #request + 1
+    request[index] = callback
+    if event then request.events[event] = index end
+  end
+  if previous then return end
+  resolving[buf] = request
+  project._entry(buf, function(resolved)
+    if resolving[buf] ~= request or not api.nvim_buf_is_loaded(buf) then return end
+    resolving[buf] = nil
+    associated[buf] = resolved or false
+    for _, action in ipairs(request) do
+      action(sessions[resolved])
+    end
+  end, false)
 end
 
 local function jump(session, path, line, character)
@@ -122,7 +125,7 @@ local function jump(session, path, line, character)
   if resolved and not compile._inside(resolved, vim.uv.fs_realpath(session.root) or session.root) then
     return
   end
-  local buf = vim.fn.bufnr(path)
+  local buf = paths.buffer(path)
   if buf == -1 then
     if not resolved or vim.fn.filereadable(path) == 0 then
       return
@@ -151,6 +154,7 @@ local function refresh_pdf(session, quiet)
   session.generation = generation
   local function present(path)
     if not path then
+      if not session.opened then stop(session) end
       return
     end
     session.path = path
@@ -364,11 +368,13 @@ local function watch()
     return
   end
   group = api.nvim_create_augroup("TypstPreview", { clear = true })
-  api.nvim_create_autocmd("BufEnter", {
+  api.nvim_create_autocmd({ "BufEnter", "BufFilePost" }, {
     group = group,
     pattern = "*.typ",
     callback = function(args)
-      associated[args.buf] = nil
+      if args.event == "BufFilePost" or not owned(args.buf) then
+        associated[args.buf], resolving[args.buf] = nil, nil
+      end
       lookup(args.buf)
     end,
   })
@@ -376,31 +382,31 @@ local function watch()
     group = group,
     pattern = "*.typ",
     callback = function(args)
-      local session = associated[args.buf] or lookup(args.buf)
-      if not session or session.update == "manual" then
-        return
-      end
-      if args.event == "BufWritePost" then
-        refresh(session, true)
-      elseif session.update == "on_type" and session.unsaved then
-        stop_timer(session)
-        cancel_pdf(session)
-        session.timer = vim.defer_fn(function()
-          session.timer = nil
-          if active(session) then
-            refresh(session, true)
-          end
-        end, session.delay)
-      end
+      lookup(args.buf, function(session)
+        if not session or session.update == "manual" then
+          return
+        end
+        if args.event == "BufWritePost" then
+          refresh(session, true)
+        elseif session.update == "on_type" and session.unsaved then
+          stop_timer(session)
+          cancel_pdf(session)
+          session.timer = vim.defer_fn(function()
+            session.timer = nil
+            if active(session) then
+              refresh(session, true)
+            end
+          end, session.delay)
+        end
+      end, args.event)
     end,
   })
   api.nvim_create_autocmd("BufUnload", {
     group = group,
     callback = function(args)
-      pending[args.buf] = nil
-      local session = associated[args.buf]
-      associated[args.buf] = nil
-      if session and session.buf == args.buf then
+      pending[args.buf], associated[args.buf], resolving[args.buf] = nil, nil, nil
+      local session = owned(args.buf)
+      if session then
         stop(session)
       end
     end,
@@ -422,7 +428,8 @@ local function launch_session(buf, win, root, entry, name, backend, opts)
     update = opts.update, delay = opts.delay or 500, unsaved = compile._tinymist_command(buf) ~= nil,
   }
   sessions[entry] = session
-  associated[buf] = session
+  associated[buf] = entry
+  resolving[buf] = nil
   watch()
   if name == "browser" then
     start_browser(session)
@@ -433,7 +440,9 @@ end
 
 local function project_changed(buf)
   local root = buf and project.get_root(buf)
+  associated, resolving = {}, {}
   for _, session in ipairs(vim.tbl_values(sessions)) do
+    associated[session.buf] = session.entry
     if active(session) and (not buf or session.root == root) then
       local token = {}
       session.resolving = token
@@ -519,21 +528,21 @@ function M.start(name)
     pending[buf] = nil
     if not entry then return end
     local root = project.get_root(buf) or vim.fs.dirname(entry)
-    local existing = sessions[entry]
-    if existing and existing.name == name then
-      associated[buf] = existing
-      return
-    end
-    local current = associated[buf]
-    if current and current.buf == buf then
-      stop(current)
-    end
-    if existing then
-      stop(existing)
-    end
     if not compile._inside(entry, root) then
       notify("The Typst entry is outside the project root.")
       return
+    end
+    local existing = sessions[entry]
+    if existing and existing.name == name then
+      associated[buf], resolving[buf] = entry, nil
+      return
+    end
+    local current = owned(buf)
+    if current then
+      stop(current)
+    end
+    if existing and active(existing) then
+      stop(existing)
     end
     launch_session(buf, win, root, entry, name, backend, opts)
     local session = sessions[entry]
@@ -547,24 +556,27 @@ end
 function M.stop(buf)
   local target = buffer(buf)
   pending[target] = nil
-  local session = buf and associated[target] or lookup(target)
-  if session and (not buf or session.buf == target) then
-    stop(session)
+  if buf then
+    local session = owned(target)
+    if session then stop(session) end
+  else
+    lookup(target, function(session)
+      if session then stop(session) end
+    end)
   end
 end
 
 function M.refresh()
-  local session = lookup(api.nvim_get_current_buf())
-  if session then
-    refresh(session, false)
-  else
-    notify("Start a Typst preview before refreshing.")
-  end
+  lookup(api.nvim_get_current_buf(), function(session)
+    if session then
+      refresh(session, false)
+    else
+      notify("Start a Typst preview before refreshing.")
+    end
+  end)
 end
 
-function M.sync()
-  local buf = api.nvim_get_current_buf()
-  local session = lookup(buf)
+local function sync(session, buf)
   if not session or not session.opened or session.resolving then
     notify("Start a Typst preview before synchronizing.")
     return
@@ -594,8 +606,18 @@ function M.sync()
   end
 end
 
+function M.sync()
+  local buf = api.nvim_get_current_buf()
+  local win = api.nvim_get_current_win()
+  lookup(buf, function(session)
+    if api.nvim_get_current_buf() == buf and api.nvim_get_current_win() == win then
+      sync(session, buf)
+    end
+  end)
+end
+
 function M.status(buf)
-  local session = associated[buffer(buf)]
+  local session = sessions[associated[buffer(buf)]]
   return session and (session.opened and session.name or "starting") or "stopped"
 end
 

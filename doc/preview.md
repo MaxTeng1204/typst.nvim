@@ -34,6 +34,10 @@ preview refreshes from saved files. Use `"on_save"` for saved-source updates or
 `"manual"` for explicit refreshes. Tinymist may also observe changes to files
 on disk, including files changed outside Neovim.
 
+Chapters that resolve to the same entry share a preview. Independent notes
+in the same directory have separate previews. If the first PDF build fails,
+correct the error and run the preview command again.
+
 An active session follows project pin and entry changes. When the resolved
 entry changes, the preview opens the new PDF or browser URL with the same
 backend. If unpinning leaves multiple possible entries, start preview again
