@@ -55,8 +55,16 @@ aliases("mAw", {
   { "@s", "sigma" }, { "@S", "Sigma" }, { "@u", "upsilon" }, { "@U", "Upsilon" },
   { "@o", "omega" }, { "@O", "Omega" },
 })
--- Prefix aliases need explicit expansion so the complete native name is typeable.
+-- Keep common words and prefixes of longer names available while typing.
 aliases("mw", {
+  { "and", "inter" },
+  { "inn", "in" },
+  { "set", "lr({ ${0:x} })$1" },
+  { "trace", 'op("Tr")' },
+  { "outer", "lr(| ${0:psi} chevron.r) lr(chevron.l $0 |)$1" },
+  { "ox", "times.o" },
+  { "pu", '${0:1} thin "${1:m/s}"$2', "Quantity and unit" },
+  { "iso", 'attach("${2:He}", tl: ${0:4}, bl: ${1:2})$3', "Isotope" },
   { "ome", "omega" }, { "Ome", "Omega" }, { "nabl", "nabla" },
   { "para", "parallel" }, { "sq", "sqrt(${0:x})$1" },
   { "text", [["${0:text}"$1]] },
@@ -70,7 +78,7 @@ aliases("mw", {
 aliases("mAw", {
   { "ee", "e^(${0:x})$1" },
   { "bf", "bold(${0:x})$1" }, { "rm", "upright(${0:x})$1" },
-  { "trace", 'op("Tr")' }, { "pmod", '(op("mod") ${0:n})$1' },
+  { "pmod", '(op("mod") ${0:n})$1' },
 })
 aliases("mw", {
   { '"', [["${0:text}"$1]], "Math string" },
@@ -149,9 +157,9 @@ aliases("mAw", {
   { "ynn", "y_n" }, { "yii", "y_i" }, { "yjj", "y_j" },
   { "ooo", "infinity" }, { "xx", "times" }, { "cdot", "dot.op" },
   { "simm", "tilde" }, { "sim=", "tilde.eq" }, { "!>", "arrow.r.bar" }, { "=<", "arrow.l.double" },
-  { "and", "inter" }, { "orr", "union" }, { "inn", "in" }, { "notin", "in.not" },
+  { "orr", "union" }, { "notin", "in.not" },
   { [[\\\]], "without" }, { "sub=", "subset.eq" }, { "sup=", "supset.eq" }, { "eset", "emptyset" },
-  { "set", "lr({ ${0:x} })$1" }, { "nexists", "exists.not" },
+  { "nexists", "exists.not" },
   { "LL", "cal(L)" }, { "HH", "cal(H)" }, { "CC", "bb(C)" },
   { "RR", "bb(R)" }, { "ZZ", "bb(Z)" }, { "NN", "bb(N)" }, { "QQ", "bb(Q)" },
 })
@@ -186,14 +194,11 @@ aliases("mv", {
 })
 
 aliases("mAw", {
-  { "kbt", "k_B T" }, { "msun", "M_⊙" }, { "o+", "plus.o" }, { "ox", "times.o" },
+  { "kbt", "k_B T" }, { "msun", "M_⊙" }, { "o+", "plus.o" },
   { "ket", "lr(| ${0:psi} chevron.r)$1" },
   { "brk", "lr(chevron.l ${0:phi} mid(|) ${1:psi} chevron.r)$2" },
-  { "outer", "lr(| ${0:psi} chevron.r) lr(chevron.l $0 |)$1" },
-  { "pu", '${0:1} thin "${1:m/s}"$2', "Quantity and unit" },
   { "cee", 'upright("${0:H}")_${1:2} + upright("${2:O}")_${3:2} -> upright("${4:H}")_${5:2} upright("${6:O}")$7', "Chemical reaction" },
   { "he4", 'attach("He", tl: 4, bl: 2)' }, { "he3", 'attach("He", tl: 3, bl: 2)' },
-  { "iso", 'attach("${2:He}", tl: ${0:4}, bl: ${1:2})$3', "Isotope" },
 })
 add("mw", "bra", "lr(chevron.l ${0:psi} |)$1", "Bra")
 

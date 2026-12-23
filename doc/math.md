@@ -149,12 +149,16 @@ suffix (e.g. `alpha sr` → `alpha^2`, `hat(x)invs` → `hat(x)^(-1)`).
 | `ee` | Auto | `e^(x)` |
 | `bf` | Auto | `bold(x)` |
 | `rm` | Auto | `upright(x)` |
-| `trace` | Auto | `op("Tr")` |
+| `trace` | Manual | `op("Tr")` |
 | `pmod` | Auto | `(op("mod") n)` |
 | `sq` | Manual | `sqrt(x)` |
 | `frac` | Manual | `frac(a, b)` |
 | `text`, `"` | Manual | `"text"` |
 | `_` | Manual | `_(i)` |
+
+Automatic postfixes leave common words such as `what`, `that`, `chat` and
+`fund` unchanged. In Suite, separate the operand and trigger with a space
+to request the accent explicitly, e.g. `w hat` → `hat(w)`.
 
 ### Accents and bold (math)
 
@@ -191,12 +195,14 @@ Native Typst tokens (`+-`, `-+`, `...`, `===`, `!=`, `>=`, `<=`, `>>`, `<<`,
 | `cdot` | Auto | `dot.op` |
 | `simm`, `sim=` | Auto | `tilde`, `tilde.eq` |
 | `!>`, `=<` | Auto | `arrow.r.bar`, `arrow.l.double` |
-| `and`, `orr` | Auto | `inter`, `union` |
-| `inn`, `notin` | Auto | `in`, `in.not` |
+| `and` | Manual | `inter` |
+| `orr` | Auto | `union` |
+| `inn` | Manual | `in` |
+| `notin` | Auto | `in.not` |
 | `\\\` | Auto | `without` |
 | `sub=`, `sup=` | Auto | `subset.eq`, `supset.eq` |
 | `eset` | Auto | `emptyset` |
-| `set` | Auto | `lr({ x })` |
+| `set` | Manual | `lr({ x })` |
 | `nexists` | Auto | `exists.not` |
 | `LL`, `HH` | Auto | `cal(L)`, `cal(H)` |
 | `CC`, `RR`, `ZZ`, `NN`, `QQ` | Auto | `bb(C)`, `bb(R)`, `bb(Z)`, `bb(N)`, `bb(Q)` |
@@ -229,15 +235,16 @@ Native Typst tokens (`+-`, `-+`, `...`, `===`, `!=`, `>=`, `<=`, `>>`, `<<`,
 | Trigger | Mode | Output |
 |---|---|---|
 | `kbt`, `msun` | Auto | `k_B T`, `M_⊙` |
-| `o+`, `ox` | Auto | `plus.o`, `times.o` |
+| `o+` | Auto | `plus.o` |
+| `ox` | Manual | `times.o` |
 | `ket` | Auto | `lr(\| psi chevron.r)` |
 | `brk` | Auto | `lr(chevron.l phi mid(\|) psi chevron.r)` |
-| `outer` | Auto | `lr(\| psi chevron.r) lr(chevron.l psi \|)` (linked state) |
+| `outer` | Manual | `lr(\| psi chevron.r) lr(chevron.l psi \|)` (linked state) |
 | `bra` | Manual | `lr(chevron.l psi \|)` |
-| `pu` | Auto | `1 thin "m/s"` |
+| `pu` | Manual | `1 thin "m/s"` |
 | `cee` | Auto | `upright("H")_2 + upright("O")_2 -> upright("H")_2 upright("O")` |
 | `he4`, `he3` | Auto | `attach("He", tl: 4, bl: 2)`, `attach("He", tl: 3, bl: 2)` |
-| `iso` | Auto | `attach("He", tl: 4, bl: 2)` (editable mass, number, element) |
+| `iso` | Manual | `attach("He", tl: 4, bl: 2)` (editable mass, number, element) |
 
 ### Matrices, cases and aligned equations (math)
 

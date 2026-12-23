@@ -204,9 +204,10 @@ local function compile(buf, opts, extra)
   local variables = vim.tbl_extend("force", M.variables, file_vars or {}, opts.variables or {})
   local driver = require("typst.snippet_keys")
   local all = {}
-  local function add(source)
+  local function add(source, builtin)
     for _, def in ipairs(source) do
       local item = prepare(def, variables)
+      item.builtin = builtin
       local position = #all + 1
       for i = #all, 1, -1 do
         if same(all[i], item) then
@@ -217,8 +218,8 @@ local function compile(buf, opts, extra)
       table.insert(all, position, item)
     end
   end
-  add(definitions)
-  if vim.tbl_contains(opts.packs, "suite") then add(require("typst.suite")) end
+  add(definitions, true)
+  if vim.tbl_contains(opts.packs, "suite") then add(require("typst.suite"), true) end
   add(files or {})
   add(opts.definitions or {})
   add(extra or registered)
@@ -451,6 +452,12 @@ local function match_legacy(rule, prefix, suffix)
   return { [0] = prefix:sub(start), operand = rule.postfix and prefix:sub(start, finish) or nil }
 end
 
+-- These words also match a single variable followed by a postfix trigger.
+local literal_words = {
+  what = true, that = true, chat = true, fund = true, ord = true, ard = true,
+  asp = true, esp = true, isp = true, osp = true,
+}
+
 local function candidates(data, list, prefix, suffix, offset, keyed, point)
   local out = {}
   for _, rule in ipairs(list) do
@@ -462,6 +469,7 @@ local function candidates(data, list, prefix, suffix, offset, keyed, point)
     else
       match = rules.match(rule, prefix, suffix, data.options.word_delimiters)
     end
+    if match and rule.builtin and rule.auto and literal_words[match[0]:lower()] then match = nil end
     if match and (point or offset == 0 or #prefix > #match[0] or (keyed and (rule.auto or rule.trigger == ""))) then
       local count = (point or (keyed and (rule.auto or rule.trigger == ""))) and 0 or #match[0]
       out[#out + 1] = { rule = rule, match = match, col = offset + #prefix - count,
