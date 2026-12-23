@@ -110,11 +110,8 @@ Phase two extends the same contracts.
   `<Plug>(TypstSnippetExpand)`, `<Plug>(TypstSnippetNext)` and
   `<Plug>(TypstSnippetPrev)`. Dispatch back to the native key on a miss.
 - Extend `math` with `symbols`, `reveal_delay` (default 0 ms), `extended`,
-  `brackets`, `highlight`, `dollars`, `popup`, `popup_above` (true),
-  `popup_cursor` (`▶`), `popup_highlight` and `clickable`. Suite starts
-  with extended rendering, bracket colors, pair and dollar highlights,
-  and the inline inspector. Mouse navigation remains explicitly gated
-  by `clickable` and the existing editor mouse setting.
+  `brackets`, `highlight` and `dollars`. Suite starts with extended
+  rendering, bracket colors, and pair and dollar highlights.
 
 ## Structural editing and display acceptance
 
@@ -129,7 +126,7 @@ Phase two extends the same contracts.
 | V1 | `src/editor_extensions/{conceal,conceal_fns,conceal_maps}.ts`, `tests/conceal.test.ts` | Extend inline renderable math with native glyphs for symbols/Greek, operator names, compact fractions, scripts, bar/dot/hat accents, mapped delimiters including `lr`, blackboard/script/fraktur and supported font modifiers, text, sets, bra-ket and safe styling. Offer override/disable maps for `cmd_symbols`, `not_remap`, `operators`, `fractions`, `greek`, `map_super`, `map_sub`, `bar`, `dot`, `hat`, `brackets`, `leftrightBrackets`, `mathbb`, `mathscrcal`, `mathfrak`, `function_macros` or documented native names mapped to those families. Use string overrides, explicit disable (false in Lua or null in JSON) and switches for operator/functions. Keep unsupported, ambiguous, or lossy expressions in source. Test an operator, a mapped fraction, composed accent, grapheme-aware attachment, text and color handling, disabled/overridden glyph, malformed input, and byte-for-byte source/copy/compile. Font support is a terminal or GUI setting. |
 | V2 | `src/editor_extensions/conceal.ts`, `src/settings/settings.ts`, `tests/{conceal,excalidraw}.test.ts` | Keep current `line`, `buffer` and `source` modes. Add optional cursor-local reveal and a nonnegative dwell delay, cancelable on movement/focus/mode/disable. Never defer the Insert cursor line's source reveal. Presentation belongs to the active window and uses only plugin-owned decorations. Respect existing renderers including Markview and the user's conceal settings. Drawing/Canvas uses a focused real Typst buffer or split invoking the same renderer. No drawing model or global conceal toggles. Verify split focus, delayed cancellation, fresh and stale parse frames, resize, disabled renderer, other highlighters and repeated attach/detach. |
 | V3 | `src/editor_extensions/highlight_brackets.ts`, `tests/highlight-brackets.test.ts` | Independently enable depth-based bracket color and adjacent/enclosing-pair emphasis, plus E2's math-delimiter pairing. Use configurable Neovim highlight groups and matched parsed nesting. Handle mixed sizes and nested groups, unmatched and one-sided forms conservatively, and leave literal text/escaped syntax alone. Verify siblings reuse depth colors, highlighting follows cursor and new parse, and colorscheme changes and detach remove only plugin-owned marks. |
-| V4 | `src/editor_extensions/math_tooltip.ts`, `tests/math-tooltip.test.ts` | Provide an optional inline-equation inspector in a native floating window with above/below preference, source cursor indicator, optional pair emphasis and safe source jumps from mapped glyphs. Terminal floats display source or faithful glyphs. Complex typesetting and display equations use the existing explicit Tinymist/PDF preview and its supported source sync. Keep the float off in existing profiles and on in `suite` unless overridden, close on exit/window change, and suppress or reposition around completion, selection, mouse drag and constrained viewports. No Markdown Live Preview layer or DOM/MathJax runtime. Verify active note focus, inline equation in a narrow split or Typst table, resize and dismissal, keyed/click jump where the frontend supports mouse input, and no document mutation. |
+| V4 | `src/editor_extensions/math_tooltip.ts`, `tests/math-tooltip.test.ts` | Omit the floating inspector. Verify that moving the cursor over inline math in Normal or Insert mode leaves neighboring lines unobstructed. Keep in-place rendering and explicit document preview available. |
 
 For `forceMathLanguages` and `forceLatexLanguages`, use the native math
 classifier plus explicit language-scoped raw snippets (R2) and trusted custom
@@ -176,7 +173,7 @@ rule IDs when a trigger intentionally has more than one scope or invocation.
 Extend the existing `:Typst` command with completion for actions under
 `snippets` and `math`. Provide explicit actions for matching expansion,
 placeholder next/previous, visual wrapping, fraction, structure cell/row/exit,
-forward/reverse tab-out, inner-equation select, boxing and inline inspector.
+forward/reverse tab-out, inner-equation select and boxing.
 Expose descriptive `<Plug>` mappings for the same actions. Reuse
 `:Typst snippets [pick|expand|toggle|reload]` and expose editing the configured
 JSON files through the native picker. Use `:Typst suite [enable|disable|toggle]`
