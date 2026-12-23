@@ -3,7 +3,8 @@ local citations = require("typst.citations")
 local commands = require("typst.commands")
 local config = require("typst.config")
 local project = require("typst.project")
-local root = vim.fn.getcwd() .. "/tests/fixtures/citations"
+local temp = assert(vim.uv.fs_realpath(assert(vim.uv.fs_mkdtemp(vim.fn.tempname() .. "-XXXXXX"))))
+local root = temp .. "/project"
 local main = root .. "/main.typ"
 local previous = api.nvim_get_current_buf()
 local buf = vim.fn.bufadd(main)
@@ -141,6 +142,15 @@ local function integration(binary)
 end
 
 local ok, err = xpcall(function()
+  vim.fn.mkdir(root, "p")
+  -- Exercise the real libraries without reading or editing the example document.
+  for _, name in ipairs({ "references.bib", "papers.bib", "ignored.bib", "local.yml", "chapter.typ", "paper sample.pdf" }) do
+    assert(vim.uv.fs_copyfile("tests/fixtures/citations/" .. name, root .. "/" .. name))
+  end
+  assert(vim.fn.writefile({
+    "= Citation prototype", "", "See @castel2019.", "",
+    "An ordinary document label. <section-label>", "", '#bibliography("references.bib")',
+  }, main) == 0)
   vim.cmd("noautocmd call bufload(" .. buf .. ")")
   api.nvim_set_current_buf(buf)
   commands.attach(buf, cfg)
@@ -270,4 +280,5 @@ vim.notify = saved.notify
 vim.lsp.get_clients = saved.clients
 api.nvim_set_current_buf(previous)
 api.nvim_buf_delete(buf, { force = true })
+vim.fn.delete(temp, "rf")
 assert(ok, err)
