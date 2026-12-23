@@ -12,14 +12,81 @@ jobs:
       fail-fast: false
       matrix:
         neovim: [v0.11.0, stable]
+        coverage: [bare, parser, integration]
     env:
       NVIM_LOG_FILE: /dev/null
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - uses: rhysd/action-setup-vim@v1
+      - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1
         with:
           neovim: true
           version: ${{ matrix.neovim }}
-      - run: nvim --clean --headless -l tests/run.lua
+      - name: Isolate test data
+        run: |
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/typst-data" >> "$GITHUB_ENV"
+          echo "XDG_STATE_HOME=$RUNNER_TEMP/typst-state" >> "$GITHUB_ENV"
+      - name: Install Typst parser
+        if: matrix.coverage != 'bare'
+        shell: bash
+        env:
+          TYPST_PARSER_REV: 46cf4ded12ee974a70bf8457263b67ad7ee0379d
+        run: |
+          src="$RUNNER_TEMP/tree-sitter-typst"
+          site="$XDG_DATA_HOME/nvim/site"
+          mkdir -p "$src" "$site/parser"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://codeload.github.com/uben0/tree-sitter-typst/tar.gz/$TYPST_PARSER_REV" \
+            | tar -xz --strip-components=1 -C "$src"
+          cc -O2 -fPIC -shared -I "$src/src" \
+            "$src/src/parser.c" "$src/src/scanner.c" -o "$site/parser/typst.so"
+      - name: Install integration dependencies
+        if: matrix.coverage == 'integration'
+        shell: bash
+        env:
+          LUASNIP_REV: 642b0c595e11608b4c18219e93b88d7637af27bc
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/Myriad-Dreamin/tinymist/releases/download/v0.15.14/tinymist-linux-x64 \
+            -o tinymist
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/typst/typst/releases/download/v0.14.2/typst-x86_64-unknown-linux-musl.tar.xz \
+            -o typst.tar.xz
+          sha256sum --check <<'EOF'
+          703486bbe46564b376f52ea8189affdae8d78ddb2d9620461d708b3a9bba43cb  tinymist
+          a6044cbad2a954deb921167e257e120ac0a16b20339ec01121194ff9d394996d  typst.tar.xz
+          EOF
+          chmod +x tinymist
+          tar -xJf typst.tar.xz
+          typst="$RUNNER_TEMP/typst-x86_64-unknown-linux-musl/typst"
+          ./tinymist --version
+          "$typst" --version
+
+          mkdir -p LuaSnip
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://codeload.github.com/L3MON4D3/LuaSnip/tar.gz/$LUASNIP_REV" \
+            | tar -xz --strip-components=1 -C LuaSnip
+          printf 'TYPST_TEST_TINYMIST=%s\nTYPST_TEST_TYPST=%s\n' "$RUNNER_TEMP/tinymist" "$typst" >> "$GITHUB_ENV"
+      - name: Run test suite
+        shell: bash
+        env:
+          TYPST_TEST_COVERAGE: ${{ matrix.coverage }}
+        run: |
+          nvim --clean --headless -l /dev/stdin <<'LUA'
+          local coverage = vim.env.TYPST_TEST_COVERAGE
+          if coverage ~= "bare" then
+            vim.opt.runtimepath:append(vim.fn.stdpath("data") .. "/site")
+            assert(vim.treesitter.language.add("typst"), "CI requires the Typst parser")
+          end
+          if coverage == "integration" then
+            for _, name in ipairs({ "TYPST_TEST_TINYMIST", "TYPST_TEST_TYPST" }) do
+              local path = vim.env[name]
+              assert(path and vim.fn.executable(path) == 1, "CI requires an executable " .. name)
+            end
+            vim.opt.runtimepath:append(vim.env.RUNNER_TEMP .. "/LuaSnip")
+            assert(type(require("luasnip").lsp_expand) == "function", "CI requires LuaSnip")
+          end
+          dofile("tests/run.lua")
+          LUA

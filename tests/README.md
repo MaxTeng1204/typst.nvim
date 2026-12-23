@@ -34,6 +34,13 @@ bytes after a failed build. With Tinymist, they verify citation lookup, LSP
 reuse, unsaved chapter preview and pin changes through a test viewer. With
 the CLI, they initialize a local template. No online package is needed.
 
+GitHub Actions runs the bare, parser-only, and real-tool suites on Ubuntu
+with both Neovim 0.11.0 and the current stable release. The parser and LuaSnip
+use pinned commits. The real-tool suite verifies the release checksums for
+Tinymist 0.15.14 and Typst 0.14.2. The workflow checks that the parser loads,
+both compilers are executable, and LuaSnip loads before running tests in the
+jobs that require them.
+
 ## Suite editing
 
 Run the isolated input checks from the checkout with Neovim 0.11 and current
