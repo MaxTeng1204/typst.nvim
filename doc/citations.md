@@ -24,7 +24,8 @@ Keys that require escaping use Typst's `#cite(label(...))` form.
   typing `@`. The picker also uses Tinymist when the cursor is on a reference.
 - Neovim's `CTRL-X CTRL-U` completes citation keys from cached bibliography
   files. typst.nvim installs this fallback when the buffer's `completefunc` is
-  empty. It refreshes on buffer entry and save.
+  empty. It refreshes on buffer entry and save. Unchanged libraries reuse
+  their parsed entries based on file size and modification time.
 
 ## Libraries
 

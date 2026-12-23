@@ -1,22 +1,24 @@
 local M = {}
 local api = vim.api
 local uv = vim.uv
+local paths = require("typst.paths")
 local attached = {}
 local pending = {}
+local bibliographies = {}
 local completefunc = "v:lua.require'typst.citations'.complete"
 
-local function read(path)
-  local stat = uv.fs_stat(path)
+local function read(path, stat)
+  stat = stat or uv.fs_stat(path)
   if not stat or stat.type ~= "file" then
-    return ""
+    return
   end
   local file = io.open(path, "r")
   if not file then
-    return ""
+    return
   end
   local text = file:read("*a")
   file:close()
-  return text or ""
+  return text
 end
 
 local function spaces(text, pos)
@@ -165,20 +167,44 @@ local function yaml_entries(text, path)
   return entries
 end
 
-local function file_path(base, path)
-  local absolute = path:match("^[/\\]") or path:match("^%a:[/\\]")
-  return vim.fs.normalize(absolute and path or vim.fs.joinpath(base, path), { expand_env = false })
-end
-
-local function is_within(root, path)
-  local real_root = uv.fs_realpath(root) or root
-  local real_path = uv.fs_realpath(path) or path
-  local prefix = vim.fs.normalize(real_root, { expand_env = false }):gsub("/$", "") .. "/"
-  return vim.startswith(vim.fs.normalize(real_path, { expand_env = false }), prefix)
+local function bibliography(path, parser)
+  local stat = uv.fs_stat(path)
+  if not stat or stat.type ~= "file" then
+    bibliographies[path] = nil
+    return {}
+  end
+  local now = uv.now()
+  local cached = bibliographies[path]
+  if cached and now < cached.expires and stat.size == cached.size
+      and stat.mtime.sec == cached.mtime.sec and stat.mtime.nsec == cached.mtime.nsec then
+    return cached.entries
+  end
+  local text = read(path, stat)
+  bibliographies[path] = nil
+  if not text then
+    return {}
+  end
+  local entries = parser(text, path)
+  local oldest, count = nil, 0
+  for key, entry in pairs(bibliographies) do
+    if now >= entry.expires then
+      bibliographies[key] = nil
+    else
+      count = count + 1
+      if not oldest or entry.expires < bibliographies[oldest].expires then
+        oldest = key
+      end
+    end
+  end
+  if count >= 32 then
+    bibliographies[oldest] = nil
+  end
+  bibliographies[path] = { size = stat.size, mtime = stat.mtime, expires = now + 60000, entries = entries }
+  return entries
 end
 
 local function source_text(path)
-  local buf = vim.fn.bufnr(path)
+  local buf = paths.buffer(path)
   if buf ~= -1 and api.nvim_buf_is_loaded(buf) then
     return table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
   end
@@ -203,15 +229,15 @@ local function skip_comment(text, pos)
   return pos
 end
 
-local function literal_paths(text, path, root, add, visit)
+local function literal_paths(text, path, root, real_root, add, visit)
   local pos = 1
   local function arg_path(raw)
     if not raw or raw:find("[\\%c]") then
       return
     end
     local base = vim.fs.dirname(path)
-    local resolved = raw:sub(1, 1) == "/" and vim.fs.joinpath(root, raw:sub(2)) or file_path(base, raw)
-    if is_within(root, resolved) then
+    local resolved = raw:sub(1, 1) == "/" and paths.absolute(root, raw:sub(2)) or paths.absolute(base, raw)
+    if paths.inside(paths.realpath(resolved), real_root) then
       return resolved
     end
   end
@@ -285,6 +311,7 @@ end
 local function collect(buf, project, entry)
   local path = api.nvim_buf_get_name(buf)
   local root = project.get_root(buf) or (path ~= "" and vim.fs.dirname(path)) or uv.cwd()
+  local real_root = paths.realpath(root)
   local seen, sources, entries = {}, {}, {}
   local function add(source)
     if sources[source] then
@@ -294,7 +321,7 @@ local function collect(buf, project, entry)
     local ext = source:lower():match("%.([^./]+)$")
     local parser = ext == "bib" and bib_entries or (ext == "yaml" or ext == "yml") and yaml_entries
     if parser then
-      for _, item in ipairs(parser(read(source), source)) do
+      for _, item in ipairs(bibliography(source, parser)) do
         if not entries[item.key] and item.key ~= "" and not item.key:find("[%c%s]") then
           entries[item.key] = item
         end
@@ -302,9 +329,16 @@ local function collect(buf, project, entry)
     end
   end
   local function visit(name)
-    if name and name ~= "" and not seen[name] and is_within(root, name) then
-      seen[name] = true
-      literal_paths(source_text(name), name, root, add, visit)
+    if not name or name == "" then
+      return
+    end
+    local real = paths.realpath(name)
+    if not seen[real] and paths.inside(real, real_root) then
+      seen[real] = true
+      local text = source_text(name)
+      if text then
+        literal_paths(text, name, root, real_root, add, visit)
+      end
     end
   end
   visit(entry)
@@ -318,7 +352,7 @@ local function collect(buf, project, entry)
     if home and source:match("^~[/\\]") then
       source = vim.fs.joinpath(home, source:sub(3))
     end
-    add(file_path(root, source))
+    add(paths.absolute(root, source))
   end
   return entries
 end
@@ -372,9 +406,7 @@ local function merge_tinymist(entries, response)
     local description = item.labelDetails and item.labelDetails.description
     if type(key) == "string" and key:match("^[%w_:%.%-]+$") and item.kind == vim.lsp.protocol.CompletionItemKind.Constant
         and description == key and item.label ~= key then
-      local entry = entries[key] or { key = key }
-      entry.title = item.label
-      entries[key] = entry
+      entries[key] = vim.tbl_extend("force", entries[key] or { key = key }, { title = item.label })
     end
   end
 end
@@ -548,7 +580,7 @@ local function associated_pdf(entry)
       value = path
     end
     if value:lower():match("%.pdf$") then
-      local candidate = file_path(base, value)
+      local candidate = paths.absolute(base, value)
       local stat = uv.fs_stat(candidate)
       if stat and stat.type == "file" then
         return candidate

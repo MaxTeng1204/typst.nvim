@@ -19,6 +19,7 @@ local saved = {
   open = vim.ui.open,
   notify = vim.notify,
   clients = vim.lsp.get_clients,
+  io_open = io.open,
 }
 
 local cfg = vim.deepcopy(config.get())
@@ -192,6 +193,34 @@ local ok, err = xpcall(function()
   vim.notify = function(message)
     notice = message
   end
+  local bib = root .. "/references.bib"
+  local original = table.concat(vim.fn.readfile(bib, "b"), "\n")
+  local mtime = vim.uv.fs_stat(bib).mtime.sec - 2
+  assert(vim.uv.fs_utime(bib, mtime, mtime))
+  local reads = 0
+  io.open = function(path, ...)
+    if path == bib then reads = reads + 1 end
+    return saved.io_open(path, ...)
+  end
+  vim.ui.select = select_key("knuth1984", 3)
+  citations.info()
+  citations.info()
+  assert(reads == 1 and notice:find("Literate Programming", 1, true))
+  local function replace_bib(title)
+    local text = original:gsub("Literate Programming", title)
+    assert(vim.fn.writefile(vim.split(text, "\n", { plain = true }), bib, "b") == 0)
+  end
+  replace_bib("Expanded title")
+  assert(vim.uv.fs_utime(bib, mtime, mtime))
+  citations.info()
+  assert(reads == 2 and notice:find("Expanded title", 1, true))
+  replace_bib("Same size edit")
+  assert(vim.uv.fs_utime(bib, mtime + 2, mtime + 2))
+  citations.info()
+  assert(reads == 3 and notice:find("Same size edit", 1, true))
+  replace_bib("Literate Programming")
+  io.open = saved.io_open
+
   cfg.citations.files = { root .. "/papers.bib" }
   project.options = function()
     return { bibliography = { files = { root .. "/local.yml" } } }
@@ -202,10 +231,13 @@ local ok, err = xpcall(function()
   project.options = function()
     return {}
   end
+  local outside = temp .. "/outside.bib"
+  assert(vim.fn.writefile({ "@article{outside, title = {Outside the project}}" }, outside) == 0)
+  vim.uv.fs_symlink(outside, root .. "/escape.bib")
   api.nvim_buf_set_lines(buf, 6, -1, false, {
     '/* outside // /* inner #bibliography("ignored.bib") */ comment */',
     '`#bibliography("ignored.bib")`',
-    '#bibliography(("references.bib", "local.yml"))',
+    '#bibliography(("/references.bib", "local.yml", "escape.bib"))',
   })
   citations.detach(buf)
   citations.attach(buf)
@@ -334,6 +366,7 @@ project.get_root, project.options, project.entry, project._entry = saved.get_roo
 vim.ui.select, vim.ui.input, vim.ui.open = saved.select, saved.input, saved.open
 vim.notify = saved.notify
 vim.lsp.get_clients = saved.clients
+io.open = saved.io_open
 api.nvim_set_current_buf(previous)
 api.nvim_buf_delete(buf, { force = true })
 vim.fn.delete(temp, "rf")
