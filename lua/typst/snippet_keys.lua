@@ -93,7 +93,7 @@ end
 local function dispatch(actions, key, tab)
   local snippets = require("typst.snippets")
   local menu = popup()
-  if not menu and not (snippets.external_active and snippets.external_active()) then
+  if not menu and not snippets.external_active() then
     for _, action in ipairs(actions) do
       if action(snippets) then return end
     end

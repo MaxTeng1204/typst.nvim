@@ -580,11 +580,7 @@ local function refresh(buf, state)
       state.entries = collect(buf, project, entry)
     end
   end
-  if project._entry then
-    project._entry(buf, update, false)
-  else
-    update()
-  end
+  project._entry(buf, update, false)
 end
 
 function M.complete(findstart, base)

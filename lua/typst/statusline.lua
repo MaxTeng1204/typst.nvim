@@ -36,7 +36,7 @@ function M.get(buf)
   local compile, preview = package.loaded["typst.compile"], package.loaded["typst.preview"]
   if compile then
     result.compile = compile.status(buf)
-    if compile.pages then result.pages = compile.pages(buf) end
+    result.pages = compile.pages(buf)
   end
   if preview then result.preview = preview.status(buf) end
   return result
