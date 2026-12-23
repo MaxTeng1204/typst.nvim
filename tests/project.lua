@@ -41,10 +41,19 @@ local tree = {
   [root .. "/repo/one/main.typ"] = "",
   [root .. "/repo/two/main.typ"] = "",
   [root .. "/repo/tinymist.typ"] = "",
+  [root .. "/branches/.git"] = true,
+  [root .. "/branches/main.typ"] = "",
+  [root .. "/branches/one"] = true,
+  [root .. "/branches/one/main.typ"] = "",
+  [root .. "/branches/two"] = true,
+  [root .. "/branches/two/main.typ"] = "",
   [root .. "/other/typst.toml"] = "",
+  [root .. "/other/examples"] = true,
+  [root .. "/other/examples/main.typ"] = "",
   [root .. "/bad/.typst.nvim.toml"] = '[project]\nmain = "../escape.typ"\n',
 }
 local scans, selection_calls, warnings = 0, 0, 0
+local picker_choice
 local clients = {}
 local buffers = {}
 local previous_buffer = api.nvim_get_current_buf()
@@ -101,8 +110,8 @@ end
 package.loaded["typst.picker"] = {
   select = function(items, opts, callback)
     selection_calls = selection_calls + 1
-    assert(#items == 2 and opts.format_item(items[1]) == "one/main.typ")
-    callback(items[2])
+    assert(picker_choice, "Unexpected entry picker")
+    picker_choice(items, opts, callback)
   end,
 }
 
@@ -113,9 +122,9 @@ local ok, err = pcall(function()
   local other = buffer("/other/draft.typ")
   local bad = buffer("/bad/bad.typ")
   local function entry(buf)
-    local result
-    project.entry(buf, function(path) result = path end)
-    return result
+    local result, source
+    project.entry(buf, function(path, kind) result, source = path, kind end)
+    return result, source
   end
 
   assert(project.get_root(chapter) == root .. "/book")
@@ -137,15 +146,47 @@ local ok, err = pcall(function()
   assert(project.pin("alternative.typ") == root .. "/book/alternative.typ")
   assert(entry(chapter) == root .. "/book/alternative.typ")
   assert(entry(other) == root .. "/other/draft.typ")
+  assert(entry(buffer("/other/examples/chapters/intro.typ")) == root .. "/other/examples/main.typ")
   project.unpin()
   assert(entry(chapter) == root .. "/book/thesis.typ")
 
   clients[repo] = { { root_dir = root .. "/repo", config = { init_options = { entryPath = "tinymist.typ" } } } }
   assert(entry(repo) == root .. "/repo/tinymist.typ")
   clients[repo] = nil
-  assert(entry(repo) == root .. "/repo/two/main.typ" and selection_calls == 1)
+  assert(entry(repo) == root .. "/repo/notes.typ" and selection_calls == 0)
+  assert(entry(buffer("/repo/one/chapter.typ")) == root .. "/repo/one/main.typ" and selection_calls == 0)
   local previous_scans = scans
-  assert(entry(repo) == root .. "/repo/two/main.typ" and selection_calls == 1 and scans == previous_scans)
+  assert(entry(repo) == root .. "/repo/notes.typ" and scans == previous_scans)
+
+  local one = buffer("/branches/one/chapter.typ")
+  picker_choice = function(items, opts, callback)
+    assert(vim.deep_equal(items, {
+      root .. "/branches/main.typ", root .. "/branches/one/main.typ", root .. "/branches/one/chapter.typ",
+    }))
+    assert(opts.format_item(items[3]) == "one/chapter.typ (current file)")
+    callback(items[1])
+  end
+  assert(entry(one) == root .. "/branches/main.typ" and selection_calls == 1)
+  assert(entry(buffer("/branches/one/chapters/other.typ")) == root .. "/branches/main.typ" and selection_calls == 1)
+
+  local two = buffer("/branches/two/notes.typ")
+  picker_choice = function(items, opts, callback)
+    assert(items[2] == root .. "/branches/two/main.typ")
+    assert(opts.format_item(items[3]) == "two/notes.typ (current file)")
+    callback(items[3])
+  end
+  local path, source = entry(two)
+  assert(path == root .. "/branches/two/notes.typ" and source == "standalone" and selection_calls == 2)
+  assert(entry(two) == path and selection_calls == 2)
+
+  picker_choice = function(items, _, callback) callback(items[2]) end
+  assert(entry(buffer("/branches/two/other.typ")) == root .. "/branches/two/main.typ" and selection_calls == 3)
+  assert(entry(two) == path and selection_calls == 3)
+  api.nvim_set_current_buf(two)
+  assert(project.pin("one/main.typ") == root .. "/branches/one/main.typ")
+  assert(entry(two) == root .. "/branches/one/main.typ" and selection_calls == 3)
+  project.unpin()
+
   assert(entry(bad) == root .. "/bad/bad.typ" and warnings == 1)
 
   config.setup({ project = { enabled = false } })

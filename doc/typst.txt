@@ -134,8 +134,9 @@ For example, in after/ftplugin/typst.lua
 <
 Projects and preview ~                                         *typst-project*
 A pin takes priority over .typst.nvim.toml, Tinymist's entry, discovered
-main.typ and finally the current file. When several main.typ files qualify,
-choose one in the picker. A project file is optional. Example
+main.typ and finally the current file. Only main.typ files in the current
+directory or its ancestors qualify. When several qualify, choose an entry
+or the current file in the picker. A project file is optional. Example
 >
     [project]
     main = "paper.typ"

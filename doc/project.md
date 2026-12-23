@@ -9,9 +9,12 @@ A Typst package manifest marks a boundary between projects.
 Compilation, preview, and navigation can use `typst.project.entry(buf, callback)`
 to resolve the same entry. Resolution uses a session pin, `project.main` from
 the project file, an entry path exposed by an attached Tinymist client's
-configuration, a discovered `main.typ`, then the current file. When several
-`main.typ` files qualify, the configured picker prompts once and the selection
-is remembered for that project. Discovery skips hidden directories, symlink
+configuration, a discovered `main.typ`, then the current file. Only a
+`main.typ` in the current directory or an ancestor qualifies. Pin the entry
+if your chapters live in a sibling directory. When several entries qualify,
+the picker offers the current file as well. A standalone choice applies to
+that file. A main document choice applies within the nearest qualifying
+directory. Discovery skips hidden directories, symlink
 directories, nested projects, and `project.output`. Discovery runs in batches
 and caches the results for the project. Writing a `main.typ` or project marker
 inside Neovim refreshes discovery.

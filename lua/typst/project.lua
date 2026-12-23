@@ -371,20 +371,38 @@ function M._entry(buf, callback, interactive)
     if M.options(ctx.buf) ~= options or pins[root] or not require("typst.config").get(ctx.buf).project.enabled then
       return M._entry(ctx.buf, callback, interactive)
     end
+    local branch
     candidates = vim.tbl_filter(function(path)
-      return usable(now, path)
+      local dir = fs.dirname(path)
+      if not usable(now, path) or not inside(dir, ctx.path or root) then
+        return false
+      end
+      if not branch or #dir > #branch then
+        branch = dir
+      end
+      return true
     end, candidates)
-    if #candidates == 1 then
+    local standalone = ctx.path and usable(now, ctx.path) and ctx.path or nil
+    local remembered = choices[root] or empty
+    if standalone and remembered[standalone] == standalone then
+      return callback(standalone, "standalone")
+    elseif #candidates == 1 then
       return callback(candidates[1], "convention")
     elseif #candidates > 1 then
-      if choices[root] and vim.tbl_contains(candidates, choices[root]) then
-        return callback(choices[root], "selection")
+      if vim.tbl_contains(candidates, remembered[branch]) then
+        return callback(remembered[branch], "selection")
       end
       if interactive then
-        return require("typst.picker").select(candidates, {
+        local use_current = standalone and not vim.tbl_contains(candidates, standalone)
+        local items = vim.list_extend({}, candidates)
+        if use_current then
+          items[#items + 1] = standalone
+        end
+        return require("typst.picker").select(items, {
           prompt = "Select the Typst entry",
           format_item = function(path)
-            return path:sub(#root:gsub("/$", "") + 2)
+            local label = path:sub(#root:gsub("/$", "") + 2)
+            return path == standalone and (label .. " (current file)") or label
           end,
         }, function(choice)
           local current = context(ctx.buf)
@@ -393,17 +411,19 @@ function M._entry(buf, callback, interactive)
             if pins[root] or latest.project and latest.project.main or not require("typst.config").get(ctx.buf).project.enabled then
               return M._entry(ctx.buf, callback, false)
             end
-            if usable(current, choice) then
-              choices[root] = choice
+            if vim.tbl_contains(items, choice) and usable(current, choice) then
+              local own_file = use_current and choice == standalone
+              choices[root] = choices[root] or {}
+              choices[root][own_file and standalone or branch] = choice
               changed(ctx.buf)
-              return callback(choice, "selection")
+              return callback(choice, own_file and "standalone" or "selection")
             end
           end
           callback()
         end)
       end
-    elseif ctx.path and ctx.path:match("%.typ$") then
-      return callback(ctx.path, "standalone")
+    elseif standalone then
+      return callback(standalone, "standalone")
     elseif interactive then
       vim.notify("Name this buffer with a .typ file before selecting a Typst entry", vim.log.levels.WARN)
     end
