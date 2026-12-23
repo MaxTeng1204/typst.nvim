@@ -1,5 +1,7 @@
 local M = {}
 local fs, uv = vim.fs, vim.uv
+local paths = require("typst.paths")
+local absolute, realpath = paths.absolute, paths.realpath
 local config_file = ".typst.nvim.toml"
 local markers = { config_file, "typst.toml", ".git" }
 local contexts, files, pins, choices, scans = {}, {}, {}, {}, {}
@@ -26,24 +28,7 @@ local function is_file(path)
 end
 
 local function inside(root, path)
-  local prefix = root:gsub("/$", "") .. "/"
-  return path == root or path:sub(1, #prefix) == prefix
-end
-
-local function absolute(base, path)
-  if path:match("^[/\\]") or path:match("^%a:[/\\]") then
-    return fs.normalize(path, { expand_env = false })
-  end
-  return fs.normalize(fs.joinpath(base, path), { expand_env = false })
-end
-
-local function realpath(path)
-  local resolved = uv.fs_realpath(path)
-  if resolved then
-    return fs.normalize(resolved, { expand_env = false })
-  end
-  local parent = fs.dirname(path)
-  return parent and parent ~= path and fs.joinpath(realpath(parent), fs.basename(path)) or path
+  return path == root or paths.inside(path, root)
 end
 
 local function path_for(root, value)

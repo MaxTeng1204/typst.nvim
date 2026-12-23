@@ -1,0 +1,15 @@
+local paths = require("typst.paths")
+local api = vim.api
+local root = vim.fn.tempname()
+local plain = vim.fn.bufadd(root .. "/chapter1.typ")
+local name = root .. "/chapter[1].typ"
+assert(paths.buffer(name) == -1)
+local literal = vim.fn.bufadd(name)
+assert(paths.buffer(root .. "/section/../chapter[1].typ") == literal)
+assert(paths.buffer(root .. "/chapter1.typ") == plain)
+assert(paths.inside(name, root) and not paths.inside(root, root))
+assert(not paths.inside(root .. "/../elsewhere.typ", root))
+assert(not paths.inside(root .. "-other/note.typ", root))
+assert(paths.absolute(root, "$HOME/doc.typ") == root .. "/$HOME/doc.typ")
+api.nvim_buf_delete(plain, { force = true })
+api.nvim_buf_delete(literal, { force = true })

@@ -1,9 +1,10 @@
 local M = {}
 local api, fs = vim.api, vim.fs
 local function warn(msg) vim.notify(msg, vim.log.levels.WARN) end
+local paths = require("typst.paths")
 local function absolute(base, path)
-  if path:match("^[/~]") or path:match("^%a:[/\\]") then return fs.normalize(path) end
-  return fs.normalize(fs.joinpath(base, path))
+  if path:sub(1, 1) == "~" then return fs.normalize(path) end
+  return paths.absolute(base, path)
 end
 
 local function insert_at_cursor()
@@ -109,6 +110,9 @@ local function image(path, create)
   local function accept(name)
     if not name or name == "" then return end
     local file = absolute(dir, name)
+    if not paths.inside(paths.realpath(file), paths.realpath(root)) then
+      return warn("Select an image inside the Typst project")
+    end
     local relative = fs.relpath(dir, file)
     local project_path = fs.relpath(root, file)
     if not relative and project_path then relative = "/" .. project_path end

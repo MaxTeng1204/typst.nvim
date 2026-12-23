@@ -1,6 +1,7 @@
 local M = {}
 local api = vim.api
 local uv = vim.uv
+local paths = require("typst.paths")
 local jobs = {}
 local buffers = {}
 local pending = {}
@@ -34,15 +35,7 @@ function M._tinymist_command(buf)
   end
 end
 
-function M._inside(path, root)
-  local windows = vim.fn.has("win32") == 1
-  path, root = vim.fs.normalize(path), vim.fs.normalize(root)
-  if windows then
-    path, root = path:lower(), root:lower()
-  end
-  local prefix = root:sub(-1) == "/" and root or root .. "/"
-  return vim.startswith(path, prefix)
-end
+M._inside = paths.inside
 
 local function source_buffers(root)
   local result = {}
@@ -188,7 +181,7 @@ local function diagnostic_target(job, path, diagnostic, encoding)
   if not M._inside(path, job.root) then
     return
   end
-  local buf = vim.fn.bufnr(path)
+  local buf = paths.buffer(path)
   if buf >= 0 and api.nvim_buf_is_loaded(buf) then
     if encoding and encoding ~= "utf-8" then
       local row = diagnostic.lnum
@@ -420,8 +413,8 @@ function M._pdf(buf, entry, opts, callback)
       notification = function(method, params)
         if method == "textDocument/publishDiagnostics" and params.uri:match("^file:") then
           local file = vim.uri_to_fname(params.uri)
-          local source = vim.fn.bufnr(file)
-          job.diagnostics[source] = nil
+          local source = paths.buffer(file)
+          if source >= 0 then job.diagnostics[source] = nil end
           for _, item in ipairs(params.diagnostics) do
             diagnostic_target(job, file, {
               lnum = item.range.start.line,

@@ -1,10 +1,11 @@
+local paths = require("typst.paths")
 local M = {}
 local api, ts = vim.api, vim.treesitter
 local project = require("typst.project")
 local active_picker
 
 local function read(path)
-  local buf = vim.fn.bufnr(path)
+  local buf = paths.buffer(path)
   if buf > 0 and api.nvim_buf_is_loaded(buf) then
     return api.nvim_buf_get_lines(buf, 0, -1, false)
   end
@@ -98,12 +99,12 @@ end
 
 local function collect(buf, entry)
   local root = project.get_root(buf) or vim.fs.dirname(entry)
-  local real_root = vim.uv.fs_realpath(root) or root
+  local real_root = paths.realpath(root)
   local items, snapshots = {}, {}
   local function visit(path)
     path = vim.fs.normalize(path, { expand_env = false })
-    local real = vim.uv.fs_realpath(path) or path
-    if snapshots[real] ~= nil or not vim.fs.relpath(real_root, real) then return end
+    local real = paths.realpath(path)
+    if snapshots[real] ~= nil or not paths.inside(real, real_root) then return end
     local lines = read(path)
     snapshots[real] = lines or false
     if not lines then return end

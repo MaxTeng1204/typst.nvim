@@ -8,6 +8,16 @@ typst.setup({ lsp = { enabled = false } })
 vim.cmd.edit(vim.fn.fnameescape(dir .. "/main.typ"))
 vim.cmd("Typst figure img/a b.svg")
 assert(api.nvim_get_current_line() == '#figure(image("img/a b.svg"))', api.nvim_get_current_line())
+local link = dir .. "/outside"
+if vim.uv.fs_symlink(vim.fs.dirname(dir), link, { dir = true }) then
+  local notify, warning = vim.notify
+  vim.notify = function(message) warning = message end
+  typst.integrations.register("draw", function() error("image escaped project") end)
+  typst.integrations.draw("outside/new.svg")
+  vim.notify = notify
+  assert(warning == "Select an image inside the Typst project")
+  assert(vim.uv.fs_unlink(link))
+end
 api.nvim_set_current_line("")
 vim.cmd("Typst package @preview/codly:1.3.0")
 assert(api.nvim_get_current_line() == '#import "@preview/codly:1.3.0": *')
