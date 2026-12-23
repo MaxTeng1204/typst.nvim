@@ -141,6 +141,7 @@ local function integration(binary)
   assert(ok, err)
 end
 
+local chapter, other, split
 local ok, err = xpcall(function()
   vim.fn.mkdir(root, "p")
   -- Exercise the real libraries without reading or editing the example document.
@@ -208,7 +209,7 @@ local ok, err = xpcall(function()
   })
   citations.detach(buf)
   citations.attach(buf)
-  local chapter = vim.fn.bufadd(root .. "/chapter.typ")
+  chapter = vim.fn.bufadd(root .. "/chapter.typ")
   vim.cmd("noautocmd call bufload(" .. chapter .. ")")
   api.nvim_set_current_buf(chapter)
   commands.attach(chapter, cfg)
@@ -248,6 +249,52 @@ local ok, err = xpcall(function()
   citations.open()
   assert(opened == root .. "/paper sample.pdf", tostring(opened))
 
+  local choose
+  vim.ui.select = function(items, _, callback)
+    for _, item in ipairs(items) do
+      if item.key == "knuth1984" then
+        choose = function() callback(item) end
+        return
+      end
+    end
+    error("Expected a candidate for the delayed picker")
+  end
+  local origin = api.nvim_get_current_win()
+  local function delayed()
+    choose = nil
+    citations.pick()
+    assert(choose)
+  end
+  local function unchanged()
+    choose()
+    assert(api.nvim_buf_get_lines(chapter, 0, 1, false)[1] == "= Chapter")
+  end
+
+  delayed()
+  api.nvim_win_set_cursor(origin, { 1, 2 })
+  unchanged()
+
+  delayed()
+  split = api.nvim_open_win(chapter, true, { split = "below", win = origin })
+  unchanged()
+  api.nvim_win_close(split, true)
+  split = nil
+
+  delayed()
+  other = api.nvim_create_buf(false, true)
+  api.nvim_set_current_buf(other)
+  unchanged()
+  api.nvim_set_current_buf(chapter)
+
+  delayed()
+  api.nvim_buf_set_name(chapter, root .. "/renamed.typ")
+  unchanged()
+  api.nvim_buf_set_name(chapter, root .. "/chapter.typ")
+
+  delayed()
+  api.nvim_buf_set_lines(chapter, 0, 1, false, { "= Chapter" })
+  unchanged()
+
   local resume
   project.entry = function(_, callback)
     resume = callback
@@ -265,12 +312,21 @@ local ok, err = xpcall(function()
   citations.detach(chapter)
   assert(vim.bo[chapter].completefunc == "ExampleCompletion")
   api.nvim_set_current_buf(buf)
-  commands.detach(chapter)
-  api.nvim_buf_delete(chapter, { force = true })
   citations.detach(buf)
   assert(vim.bo[buf].completefunc == "")
 end, debug.traceback)
 
+if split and api.nvim_win_is_valid(split) then
+  api.nvim_win_close(split, true)
+end
+if chapter then
+  citations.detach(chapter)
+  commands.detach(chapter)
+  api.nvim_buf_delete(chapter, { force = true })
+end
+if other then
+  api.nvim_buf_delete(other, { force = true })
+end
 citations.detach(buf)
 commands.detach(buf)
 config.get = saved.get

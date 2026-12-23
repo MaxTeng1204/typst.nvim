@@ -10,6 +10,8 @@ In a Typst buffer, run `:Typst citations` and choose an entry. Picker rows show
 the citation key, title, author and year when available. With a native numbered
 picker, choose **Search citations…** and enter part of any of those fields.
 Selection inserts an `@key` at the cursor or replaces the reference under it.
+If you change windows, buffers, cursor position or text before confirming,
+run the picker again at the intended location.
 Keys that require escaping use Typst's `#cite(label(...))` form.
 
 - `:Typst citations info` shows the selected entry's bibliographic metadata

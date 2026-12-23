@@ -435,7 +435,8 @@ local function cancel(buf)
   end
 end
 
-local function resolve(action)
+local function resolve(action, inserts)
+  local win = api.nvim_get_current_win()
   local buf = api.nvim_get_current_buf()
   if not settings(buf).enabled then
     vim.notify("Typst citations are disabled", vim.log.levels.INFO)
@@ -444,14 +445,17 @@ local function resolve(action)
   cancel(buf)
   local request = {}
   pending[buf] = request
-  local cursor = api.nvim_win_get_cursor(0)
+  local cursor = api.nvim_win_get_cursor(win)
   local row, col = cursor[1] - 1, cursor[2]
   local tick = api.nvim_buf_get_changedtick(buf)
+  local name = api.nvim_buf_get_name(buf)
   local line = api.nvim_get_current_line()
   local start, ending = reference(line, col)
   local project = require("typst.project")
   local function valid()
     return pending[buf] == request and api.nvim_buf_is_valid(buf) and api.nvim_buf_get_changedtick(buf) == tick
+      and (not inserts or (api.nvim_get_current_win() == win and api.nvim_win_get_buf(win) == buf
+        and api.nvim_buf_get_name(buf) == name and vim.deep_equal(api.nvim_win_get_cursor(win), cursor)))
   end
   local function load(path)
     if not valid() then
@@ -498,7 +502,7 @@ local function resolve(action)
     end
     show()
   end
-  if api.nvim_buf_get_name(buf) == "" then
+  if name == "" then
     load()
   else
     project.entry(buf, function(path)
@@ -516,7 +520,7 @@ function M.pick()
     local text = entry.key:match("^[%w_:%.%-]+$") and ("@" .. entry.key)
       or ("#cite(label(" .. vim.json.encode(entry.key) .. "))")
     api.nvim_buf_set_text(buf, row, first, row, last, { text })
-  end)
+  end, true)
 end
 
 function M.info()
