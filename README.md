@@ -58,4 +58,8 @@ Press Esc then `u` to undo an unwanted expansion.
 | `:Typst outline` | Jump to a heading, figure or equation |
 | `:Typst citations` | Find and insert a citation |
 
-[User guide](doc/guide.md) · [Command reference](doc/typst.txt) · [MIT license](LICENSE)
+[Command reference](doc/typst.txt)
+
+---
+
+[User guide](doc/guide.md) · [MIT license](LICENSE)
