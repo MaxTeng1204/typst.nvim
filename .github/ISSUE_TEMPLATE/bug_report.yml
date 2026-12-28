@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem with typst.nvim
+body:
+  - type: markdown
+    attributes:
+      value: Remove private text, local paths and credentials before submitting.
+  - type: input
+    id: environment
+    attributes:
+      label: Neovim version, operating system, plugin revision and profile
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce this?
+      description: Include minimal setup, sample Typst source and exact commands or keystrokes.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant messages and health checks
+      description: Copy only the relevant, redacted lines from `:messages` and `:checkhealth typst`.
+      render: text
