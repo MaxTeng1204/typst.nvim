@@ -5,15 +5,68 @@
 ## Install
 
 Neovim 0.11 or newer is the only requirement for manual snippets. Choose
-one installation method. The plugin loads when you open a Typst file.
+one installation method. Editing features activate when you open a Typst file.
+The examples use the Suite profile for automatic snippets and math display.
+For manual snippets, omit the `require("typst").setup(...)` call or use
+`opts = {}` with lazy.nvim.
 
 ### lazy.nvim
 
-Use the [README configuration](../README.md#install-with-lazynvim) for Suite.
-Set `opts = {}` for the default profile. To work on a local checkout, replace
+Use the [README configuration](../README.md#lazynvim) for Suite.
+To work on a local checkout, replace
 the repository name with `dir = vim.fn.expand("~/src/typst.nvim")`.
 If the local checkout has no help tags, run `:helptags ~/src/typst.nvim/doc`
 once. Open a Typst file and use `:help typst.nvim` for the full reference.
+
+### vim.pack
+
+On Neovim 0.12 or newer, add this to `init.lua`. Restart Neovim and confirm
+the installation when prompted.
+
+```lua
+vim.pack.add({ "https://github.com/MaxTeng1204/typst.nvim" })
+require("typst").setup({ profile = "suite" })
+```
+
+### mini.deps
+
+Add this after `require("mini.deps").setup()` in `init.lua`. Restart Neovim
+to install the plugin.
+
+```lua
+MiniDeps.add("MaxTeng1204/typst.nvim")
+require("typst").setup({ profile = "suite" })
+```
+
+### vim-plug
+
+Add this line between `call plug#begin()` and `call plug#end()` in `init.vim`.
+
+```vim
+Plug 'MaxTeng1204/typst.nvim'
+```
+
+Reload your configuration and run `:PlugInstall`. After installation, add
+this line below `call plug#end()` and restart Neovim.
+
+```vim
+lua require("typst").setup({ profile = "suite" })
+```
+
+### packer.nvim
+
+Inside your existing `require("packer").startup(function(use) ... end)` block,
+add this declaration. Reload the configuration, run `:PackerSync` and restart
+Neovim once it finishes.
+
+```lua
+use({
+  "MaxTeng1204/typst.nvim",
+  config = function()
+    require("typst").setup({ profile = "suite" })
+  end,
+})
+```
 
 ### Native Neovim packages
 

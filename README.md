@@ -5,7 +5,11 @@ write, and navigate chapters and citations from the same buffer.
 
 ![Typing math in Neovim and revealing the original Typst source](doc/media/math.gif)
 
-## Install with lazy.nvim
+## Install
+
+[vim.pack](doc/guide.md#vimpack) · [mini.deps](doc/guide.md#minideps) · [vim-plug](doc/guide.md#vim-plug) · [packer.nvim](doc/guide.md#packernvim) · [Native packages](doc/guide.md#native-neovim-packages)
+
+### lazy.nvim
 
 This example enables automatic snippets and math display. Use `opts = {}`
 for manual snippets only.
