@@ -63,7 +63,7 @@ previous settings. A named profile can override any module's options.
 Use :Typst profile paper to switch. The built-in lecture profile enables
 snippets.auto and math.enabled. The built-in suite profile adds the suite
 snippet pack, contextual buffer-local Tab, structural math editing (editing)
-and extended inline math display (extended, brackets, highlight and dollars).
+and extended math display (extended, brackets, highlight and dollars).
 Use snippets.engine = "luasnip" for LuaSnip. With math enabled,
 reveal = "line" reveals the cursor line during insertion, "cursor" reveals
 only the formula at the cursor, "buffer" reveals every line and "source"
@@ -88,7 +88,7 @@ Use <Tab> to complete subcommands in a Typst buffer.
 :Typst snippets edit       Open a configured snippet or variable file.
 :Typst suite [action]      Control the Suite editing group for this buffer:
                            status (default), enable, disable or toggle.
-:Typst math [action]       Toggle inline math display (default), or box /
+:Typst math [action]       Toggle math display (default), or box /
                            select the inner content of the current equation.
 :Typst compile             Build a PDF asynchronously with Tinymist or the
                            Typst CLI. The CLI uses saved files.
@@ -117,7 +117,8 @@ Use <Tab> to complete subcommands in a Typst buffer.
 Mappings ~                                                   *typst-mappings*
 The following buffer-local Normal mappings use the configured prefix. The
 <Plug> targets stay available when mappings.enabled is false. Existing bindings
-are respected. Descriptions are visible to which-key. Tab is left alone.
+are respected. Descriptions are visible to which-key. Suite maps contextual
+Tab and Shift-Tab only where free. Set snippets.tab = false to opt out.
 
     Suffix    Target                     Command
     s         <Plug>(TypstSnippets)      :Typst snippets
@@ -149,6 +150,9 @@ Add #bibliography("papers.bib") to your source to compile citations. Use
 CTRL-X CTRL-O after @ with Tinymist or CTRL-X CTRL-U with the local completion
 fallback if completefunc was free. See doc/citations.md and doc/project.md.
 
+With math display enabled, inline equations and multiline dm blocks render
+in place. Insert mode reveals the current source line by default.
+
 Live preview defaults to "on_type" after preview.delay milliseconds. Tinymist
 can write a PDF from unsaved edits. Use "on_save" or "manual" to control when
 the plugin refreshes. The last successful PDF survives a failed compile.
@@ -167,7 +171,7 @@ t.config.names()                 List available profiles.
 t.profile([name])                Get the current profile or switch profiles.
 t.toggle()                       Toggle automatic snippets and return the flag.
 t.toggle_suite([enabled])        Enable, disable or toggle Suite for this buffer.
-t.toggle_math()                  Toggle inline math display for this buffer.
+t.toggle_math()                  Toggle math display for this buffer.
 t.project.get_root([buf])        Get the absolute project directory.
 t.project.options([buf])         Read project settings with resolved paths.
 t.project.entry(buf, callback)   Resolve asynchronously. Cancellation or failure

@@ -79,6 +79,22 @@ local ok, failure = xpcall(function()
     vim.cmd("noautocmd setlocal filetype=typst noswapfile")
   ]], vim.o.runtimepath)
 
+  -- Display math preserves indentation and reveals only the active row.
+  local block = { "Title", "  $", "  alpha + beta \\", "  x^2 = 1/2", "  mat(a, b)", "  $", "Footer" }
+  setup_math({ extended = true }, block, { 3, 3 })
+  assert_row(3, "  α + β \\")
+  assert_row(4, "  x² = ½")
+  assert_row(5, block[5])
+  assert(#floats() == 0)
+  rpc("nvim_input", "i")
+  assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == "i" end))
+  assert_row(3, block[3])
+  assert_row(4, "  x² = ½")
+  rpc("nvim_input", "<Esc>")
+  assert(vim.wait(500, function() return rpc("nvim_get_mode").mode == "n" end))
+  assert_row(3, "  α + β \\")
+  assert(vim.deep_equal(block, rpc("nvim_buf_get_lines", 0, 0, -1, false)))
+
   -- V1: extended = false keeps existing conservative rendering.
   setup_math({ extended = false }, { "$ x^2 $", "$ frac(1, 2) $" })
   assert_row(1, "$ x^2 $")

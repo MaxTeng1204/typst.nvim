@@ -9,12 +9,12 @@ and omit them when the Typst parser recognizes the cursor as being inside math.
 ## Profiles
 
 - `default` — manual snippet picker (`math`, `greek`, `calculus` packs).
-- `lecture` — adds automatic snippets (`snippets.auto = true`) and basic inline
+- `lecture` — adds automatic snippets (`snippets.auto = true`) and basic
   math display (`math.enabled = true`).
 - `suite` — inherits `lecture`, enables the `suite` pack, contextual
   buffer-local `<Tab>`/`<S-Tab>` (`snippets.tab = true`), visual wrapper keys
   (`snippets.visual_keys = true`), structural math editing (`editing.enabled = true`),
-  and extended inline math display (`extended`, `brackets`, `highlight`,
+  and extended math display (`extended`, `brackets`, `highlight`,
   `dollars`).
 
 Use `:Typst profile lecture` or `:Typst profile suite` to switch at runtime,
@@ -36,7 +36,7 @@ require("typst").setup({
 ```
 
 The Typst Tree-sitter parser is required for automatic expansion, context-scoped
-rules, structural editing, and inline display. Comments, raw blocks, strings,
+rules, structural editing, and math display. Comments, raw blocks, strings,
 references, and embedded code are left untouched by default. Prefix a trigger
 with `\` (such as `\;a` or `\@a`) to leave it literal. Press `<Esc>u`
 immediately after an unwanted expansion to undo back to the original input.
@@ -330,11 +330,16 @@ regex, `v` visual, `w` word boundaries, `U` skip undo break.
 
 ---
 
-## Inline display
+## In-editor math display
 
-With the parser available, `math.enabled = true` renders supported single-line
-formulas as Unicode while preserving exact Typst source for editing, copying,
-and compilation.
+With the parser available, `math.enabled = true` renders inline equations and
+display blocks in place. In the Suite profile, type `dm`, replace the selected
+`x` with `alpha + beta`, then press Escape. The middle line shows `α + β`
+between the two `$` lines. Enter Insert mode to edit the original source.
+
+Each supported row renders independently. Indentation, alignment markers and
+line breaks stay visible. Complex expressions such as matrices stay in source
+form. Copying, saving and compiling always use the original Typst text.
 
 - `math.extended = true` (default in `suite`) adds Greek variants, extended
   symbols, named operators, mapped fractions (`1/2` → `½`), Unicode sub/super

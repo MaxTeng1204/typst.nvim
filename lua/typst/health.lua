@@ -80,7 +80,7 @@ function M.check()
   else
     vim.health.warn("Typst Tree-sitter parser could not load. " .. tostring(ok and reason or loaded), {
       "Install a compatible parser from https://github.com/uben0/tree-sitter-typst on your runtimepath (for example via :TSInstall typst if available).",
-      "Manual snippets remain available. Automatic context-sensitive edits and inline math display require a working parser.",
+      "Manual snippets remain available. Automatic context-sensitive edits and math display require a working parser.",
     })
   end
 

@@ -101,6 +101,7 @@ local ok, failure = xpcall(function()
     input("idm", { "$", "x", "$" }, "s")
     input("@b", { "$", "beta", "$" })
     input("<Esc>", { "$", "beta", "$" }, "n")
+    screen(2, "β")
   end)
 
   check("ordinary words and intentional postfixes", function()

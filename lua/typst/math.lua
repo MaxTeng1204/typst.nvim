@@ -274,35 +274,64 @@ local function render_node(node, source, base, opts)
   end
 end
 
-local function display(node, buf, opts)
-  local row, start_col, end_row, end_col = node:range()
+local function overlay(buf, row, col, finish, source, text)
+  if text == "" or source:find("\t", 1, true) then return false end
+  -- Pad the overlay so adjacent markup stays at its original screen column.
+  local padding = vim.fn.strdisplaywidth(source) - vim.fn.strdisplaywidth(text)
+  if padding < 0 then return false end
+  api.nvim_buf_set_extmark(buf, namespace, row, col, {
+    end_col = finish,
+    ephemeral = true,
+    virt_text = { { text .. string.rep(" ", padding), "Normal" } },
+    virt_text_pos = "overlay",
+    virt_text_hide = true,
+  })
+  return true
+end
+
+local function display(node, buf, state, top, bottom, reveal_row)
+  local sr, sc, er, ec = node:range()
   local formula = node:named_child(0)
-  if row ~= end_row or node:has_error() or not formula or formula:type() ~= "formula" then
-    return
-  end
-  local source = vim.treesitter.get_node_text(node, buf)
-  if source:find("\t", 1, true) then
-    return
+  if node:has_error() or not formula or formula:type() ~= "formula" then return false end
+
+  local inline = sr == er
+  local row, base, edge, source, result
+  local function flush()
+    if not result then return false end
+    local finish = inline and ec or edge
+    return overlay(buf, row, base, finish, source:sub(1, finish - base), table.concat(result))
   end
 
-  local result = {}
-  local edge = select(2, formula:start()) - start_col
   for child in formula:iter_children() do
-    local _, from, _, to = child:range()
-    from, to = from - start_col, to - start_col
-    local glyph = render_node(child, source, start_col, opts)
-    if not glyph then
-      return
+    local line, from, last, to = child:range()
+    if line > bottom then break end
+    if row ~= line then
+      flush()
+      row, result = line, nil
+      local edited = state.edited and state.edited[row]
+      if row >= top and row ~= reveal_row and (not edited or (inline and ec <= edited)) then
+        base, edge = inline and sc or from, from
+        source = inline and vim.treesitter.get_node_text(node, buf)
+          or api.nvim_buf_get_lines(buf, row, row + 1, false)[1]:sub(base + 1)
+        result = {}
+      end
     end
-    result[#result + 1] = source:sub(edge + 1, from) .. glyph
-    edge = to
+    if result then
+      local glyph
+      if not inline and (child:type() == "linebreak" or child:type() == "align") then
+        glyph = source:sub(from - base + 1, to - base)
+      elseif line == last then
+        glyph = render_node(child, source, base, state.opts)
+      end
+      if glyph then
+        result[#result + 1] = source:sub(edge - base + 1, from - base) .. glyph
+        edge = to
+      else
+        result = nil
+      end
+    end
   end
-  local text = table.concat(result)
-  if text ~= "" then
-    -- Overlay padding leaves adjacent markup at its original screen column.
-    return text .. string.rep(" ", math.max(0, vim.fn.strdisplaywidth(source) - vim.fn.strdisplaywidth(text))),
-      row, start_col, end_col
-  end
+  return flush()
 end
 
 local function editing()
@@ -428,7 +457,6 @@ local function schedule_dwell(buf, state)
   local node = math_node_at(state.parser, r, c)
   if not node then return end
   local sr, sc, er, ec = node:range()
-  if sr ~= er then return end
   local timer = uv.new_timer()
   state.dwell_timer = timer
   timer:start(state.opts.reveal_delay, 0, vim.schedule_wrap(function()
@@ -437,7 +465,7 @@ local function schedule_dwell(buf, state)
     if editing() or api.nvim_get_current_buf() ~= buf or api.nvim_get_current_win() ~= win then return end
     local now = api.nvim_win_get_cursor(win)
     if pos_in(now[1] - 1, now[2], sr, sc, er, ec) then
-      state.dwell_node = { sr, sc, ec }
+      state.dwell_node = { sr, sc, er, ec }
       redraw(buf)
     end
   end))
@@ -499,26 +527,11 @@ local function on_win(_, win, buf, top, bottom)
   local want_hl = opts.brackets or opts.highlight or opts.dollars
   for _, node in query:iter_captures(tree:root(), buf, top, bottom + 1) do
     local row, sc, er, ec = node:range()
-    local edited = state.edited and state.edited[row]
     local revealed = suppress_overlays
-      or row == reveal_row
-      or (reveal_cursor and cur_row == row and cur_col >= sc and cur_col <= ec)
-      or (dwell and dwell[1] == row and dwell[2] == sc and dwell[3] == ec)
-    local overlaid = false
-    if not revealed and not node:has_changes() and (not edited or ec <= edited) then
-      local text, line, col, end_col = display(node, buf, opts)
-      if text then
-        api.nvim_buf_set_extmark(buf, namespace, line, col, {
-          end_col = end_col,
-          ephemeral = true,
-          virt_text = { { text, "Normal" } },
-          virt_text_pos = "overlay",
-          virt_text_hide = true,
-        })
-        overlaid = true
-      end
-    end
-    if want_hl and not overlaid and not node:has_changes() then
+      or (reveal_cursor and pos_in(cur_row, cur_col, row, sc, er, ec))
+      or (dwell and dwell[1] == row and dwell[2] == sc and dwell[3] == er and dwell[4] == ec)
+    local overlaid = not revealed and not node:has_changes() and display(node, buf, state, top, bottom, reveal_row)
+    if want_hl and (row ~= er or not overlaid) and not node:has_changes() then
       highlight_node(buf, node, opts, cur_row, cur_col)
     end
   end
