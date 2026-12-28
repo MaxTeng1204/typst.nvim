@@ -45,6 +45,8 @@ for completion, compilation and live browser preview.
 
 Press Esc then `u` to undo an unwanted expansion.
 
+[All shortcuts](doc/math.md)
+
 ## Essential commands
 
 | Command | Action |
@@ -56,4 +58,4 @@ Press Esc then `u` to undo an unwanted expansion.
 | `:Typst outline` | Jump to a heading, figure or equation |
 | `:Typst citations` | Find and insert a citation |
 
-[User guide](doc/guide.md) · [All shortcuts](doc/math.md) · [Command reference](doc/typst.txt) · [MIT license](LICENSE)
+[User guide](doc/guide.md) · [Command reference](doc/typst.txt) · [MIT license](LICENSE)
