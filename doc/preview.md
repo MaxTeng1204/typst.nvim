@@ -45,6 +45,11 @@ to select one.
 
 ## Backends
 
+Browser synchronization is tested with Tinymist and Chrome. Automated PDF
+tests check updates with a test viewer. Desktop reload still needs manual
+verification in Skim on macOS, Zathura on Linux and SumatraPDF on Windows.
+See the [verification guide](../tests/README.md).
+
 | Backend | Requirements and behavior |
 |---|---|
 | `browser` | Tinymist serves the document on an ephemeral loopback port. Supports editor-to-preview scrolling and returns to the source when you double-click rendered text. |
