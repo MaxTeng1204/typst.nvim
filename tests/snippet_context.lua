@@ -7,6 +7,7 @@ api.nvim_buf_call(buf, function()
 end)
 local original_root = context.root
 local ticks = string.rep(string.char(96), 3)
+local root = vim.fn.tempname()
 
 local function source(text)
   api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, "\n", { plain = true }))
@@ -28,7 +29,9 @@ local ok, failure = pcall(function()
   assert(not scopes.prepare(buf, { includedPaths = "**/*.typ" }))
   assert(scopes.prepare(buf, { includedPaths = function(info) return info.buf == buf and info.path == "" end }))
 
-  api.nvim_buf_set_name(buf, vim.fs.joinpath(vim.fn.getcwd(), "notes", "statistics", "snippet-test.typ"))
+  vim.fn.mkdir(root .. "/notes/statistics", "p")
+  vim.fn.writefile({}, root .. "/.typst.nvim.toml")
+  api.nvim_buf_set_name(buf, vim.fs.joinpath(assert(vim.uv.fs_realpath(root)), "notes", "statistics", "snippet-test.typ"))
   assert(scopes.prepare(buf, { includedPaths = "**/statistics/*.typ" }))
   assert(scopes.prepare(buf, { includedPaths = { "physics/*.typ", "**/statistics/*" } }))
   assert(scopes.prepare(buf, { includedPaths = api.nvim_buf_get_name(buf) }))
@@ -148,4 +151,5 @@ end)
 
 context.root = original_root
 api.nvim_buf_delete(buf, { force = true })
+vim.fn.delete(root, "rf")
 assert(ok, failure)
