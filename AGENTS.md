@@ -1,44 +1,20 @@
 # typst.nvim
 
-The owner approved implementation on 2026-12-20. Continue development against
-the specification below. Keep the project private until the owner separately
+## Working agreement
+
+Implementation is approved. Keep the project private until the owner separately
 authorizes publication. An existing Git remote does not confer that permission.
 
-## Handoff for the next agent · 2026-12-20
+Read this file first, then inspect `git status --short --branch`. Work on
+`main`. Preserve the working tree and all user edits. Do not clean the working
+tree, reinitialize the repository, create a nested repository, change signing
+settings or push. Follow the [verification guide](tests/README.md).
 
-Read this file first, then inspect `git status --short --branch`. Work continues
-on `main`. The milestone 6 commits build on `9da6c87`. Preserve the working tree
-and all user edits. Do not clean the working tree, reinitialize the repository,
-create a nested repository, change signing settings or push. Keep the project
-private until the owner authorizes publication.
-
-Milestones 0–5 are implemented. Milestone 6 adds the
-[README](README.md), [Neovim help](doc/typst.txt) and
-[verification guide](tests/README.md). It also improves command completion and
-mapping ownership, reloads project settings on save, follows pin and unpin
-changes during preview, handles stale picker callbacks and Unicode navigation,
-and skips automatic snippet expansion when input has advanced. Repeatable
-tests cover the editor, compilers, pickers, renderers, browser synchronization
-and multi-file workflows.
-
-The four previous agents finished both rounds. Continue in the orchestrator
-role. For future agent assignments authorized by the owner, use the requested
-Herdr skill. Verify `HERDR_ENV=1`, rediscover live agents and inspect their
+Continue in the orchestrator role. For future agent assignments authorized by
+the owner, use the requested Herdr skill. Verify `HERDR_ENV=1`, rediscover live agents and inspect their
 state before dispatching. Give agents disjoint file assignments and require
 each to read `AGENTS.md` before doing any work. Use
 `pcodex -m gpt-6.2-sol -c model_reasoning_effort=medium -s workspace-write`.
-
-The dedicated `typst-qa` agent in the `typst.nvim QA` tab reproduced and
-corrected a stale fixture assertion during final verification. The bare,
-parser-only, real-tool and integration runs passed on Neovim 0.11.0 and
-0.13.0. Verified workflows included Unicode compiler diagnostic columns,
-Chrome source jumps in both directions, confirmation and cancellation in
-Snacks, Telescope and fzf-lua, Markview coexistence, LuaSnip, a 35-chapter
-outline and PDF build, and pin and unpin during active preview.
-
-Still pending are desktop PDF reload checks with Skim on macOS, Zathura on
-Linux and SumatraPDF on Windows, plus hosted CI. Follow the
-[verification guide](tests/README.md) for reproduction steps.
 
 ## Project specification
 
@@ -180,8 +156,8 @@ the pinned upstream source.
   overrides, with native fallback outside recognized contexts.
 - Deliver literal, regex, visual, scoped and callback rules, placeholders,
   safe file reload, and the complete native pack. Then deliver structural
-  math actions, conceal extensions, match highlighting and the inline
-  inspector. Add `:Typst suite enable|disable|toggle` and
+  math actions, conceal extensions, match highlighting and in-place
+  math rendering. Add `:Typst suite enable|disable|toggle` and
   `:Typst math toggle|box|select` with help and completion.
 - Use trusted Lua configuration and explicit JSON data files. Keep upstream
   data inert and preserve the prohibition on project scripts and new
@@ -200,7 +176,8 @@ Reveal the current line in Insert mode by default when rendering is enabled.
 Offer whole-buffer reveal during insertion and an always-source option. Restore
 the display on leaving Insert mode and clean up plugin-owned state on disable.
 Allow other renderers such as Markview to own the display without overlap.
-In-editor preview is limited to inline mathematics.
+Render inline and display math in place, including the blocks created by
+`dm`. Do not open a floating math preview.
 
 ## Projects and compilation
 
