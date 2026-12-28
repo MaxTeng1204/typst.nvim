@@ -27,7 +27,33 @@ Install the [Typst parser](https://github.com/uben0/tree-sitter-typst) for
 automatic snippets and math display. Add [Tinymist](https://github.com/Myriad-Dreamin/tinymist/releases)
 for completion, compilation and live browser preview.
 
-Open `nvim notes.typ` and run `:checkhealth typst`. Try `:Typst snippets`
-before saving, or save and run `:Typst preview` to open the browser.
+## Getting started
 
-[Getting started](doc/guide.md) · [Math shortcuts](doc/math.md) · [Command reference](doc/typst.txt) · [MIT license](LICENSE)
+1. Open `nvim notes.typ` and run `:checkhealth typst`.
+2. With Suite and the parser, type `mk` in Insert mode, then `@a` over the selected `x`. Press Esc to see `α`.
+3. Run `:write`, then `:Typst preview` to open the live browser preview with Tinymist.
+
+## Math shortcuts
+
+| Where | Type | Result |
+|---|---|---|
+| In prose | `mk` | Inline math |
+| On a blank line | `dm` | Display math |
+| Inside math | `;a`, `;b` | `alpha`, `beta` |
+| Inside math | `xhat` | `hat(x)` |
+| Inside math | `(a+b)sr` | `(a+b)^2` |
+
+Press Esc then `u` to undo an unwanted expansion.
+
+## Essential commands
+
+| Command | Action |
+|---|---|
+| `:Typst snippets` | Pick a snippet, even before saving |
+| `:Typst snippets toggle` | Toggle automatic expansion |
+| `:Typst math toggle` | Toggle in-place math display |
+| `:Typst compile` | Build a PDF |
+| `:Typst outline` | Jump to a heading, figure or equation |
+| `:Typst citations` | Find and insert a citation |
+
+[User guide](doc/guide.md) · [All shortcuts](doc/math.md) · [Command reference](doc/typst.txt) · [MIT license](LICENSE)
